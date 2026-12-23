@@ -1,0 +1,33 @@
+{
+  "name": "party-platform",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Local-multiplayer party game platform: one host screen, phones as controllers. Ships with Signal Lost and Bluff.",
+  "scripts": {
+    "dev": "npm run build:client && tsx src/server/index.ts",
+    "build": "npm run build:client",
+    "build:client": "vite build",
+    "start": "tsx src/server/index.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "qrcode": "^1.5.4",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/qrcode": "^1.5.5",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@types/ws": "^8.5.13",
+    "@vitejs/plugin-react": "^4.3.4",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.5",
+    "vitest": "^3.0.0"
+  }
+}
