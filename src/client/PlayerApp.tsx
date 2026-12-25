@@ -6,7 +6,8 @@ import type { BluffPlayerView } from '../games/bluff';
 import { useLocale, type MessageKey } from '../i18n';
 import { SignalPlayerScreen } from './player/SignalPlayerScreen';
 import { BluffPlayerScreen } from './player/BluffPlayerScreen';
-import { ForwardIcon, LocaleSwitcher, Toast, useToast } from './ui';
+import { ColorDot, ForwardIcon, LocaleSwitcher, MuteToggle, SessionScoreboard, Toast, useToast } from './ui';
+import { bluffPlayerFeedback, signalPlayerFeedback, useFeedback } from './feedback';
 import {
   clearSeat,
   loadLastCode,
@@ -146,6 +147,8 @@ export function PlayerApp() {
     ws.onopen = () => {
       if (cancelled) return;
       setOnline(true);
+      // `wait: true` lets a phone arriving mid-game queue for the next round
+      // instead of being rejected. Token reconnects are unaffected.
       const join: ClientMessage = token
         ? {
             type: 'player:join',
@@ -153,8 +156,15 @@ export function PlayerApp() {
             name: gate.name,
             token,
             locale: localeRef.current,
+            wait: true,
           }
-        : { type: 'player:join', code: roomCode, name: gate.name, locale: localeRef.current };
+        : {
+            type: 'player:join',
+            code: roomCode,
+            name: gate.name,
+            locale: localeRef.current,
+            wait: true,
+          };
       ws.send(JSON.stringify(join));
     };
 
@@ -189,6 +199,8 @@ export function PlayerApp() {
         }
         case 'room:update':
           setRoom(message.room);
+          // The host returned everyone to the lobby (Play again / switch game).
+          if (message.room.status === 'lobby') setGame(null);
           break;
         case 'game:view':
           setGame({
@@ -347,6 +359,16 @@ export function PlayerApp() {
     setGate({ code: seat.code, token: seat.token, name: seat.name, attempt: 0 });
   }, [seat, backToForm]);
 
+  // Sound/haptics derive purely from the incoming view; reset to null between games.
+  const feedbackView = game ? (game.view as { game?: string }) : null;
+  const feedbackSnapshot =
+    game && feedbackView?.game === 'signal-lost'
+      ? signalPlayerFeedback(game.view as SignalPlayerView)
+      : game && feedbackView?.game === 'bluff'
+        ? bluffPlayerFeedback(game.view as BluffPlayerView)
+        : null;
+  useFeedback(feedbackSnapshot);
+
   /* ------------------------------ RENDER ------------------------------ */
 
   if (phase === 'form') {
@@ -449,6 +471,7 @@ export function PlayerApp() {
           <span aria-hidden>🎉</span> {t('app.title')}
         </div>
         <div className="row" style={{ gap: 6 }}>
+          <MuteToggle />
           <LocaleSwitcher compact />
           {seat ? <span className="pill pill-muted">{t('player.roomPill', { code: seat.code })}</span> : null}
           {!online ? <span className="pill pill-warn">{t('player.reconnecting')}</span> : null}
@@ -469,6 +492,8 @@ export function PlayerApp() {
             offset={game.offset}
             action={sendAction}
             notify={showToast}
+            colors={room?.colors}
+            session={room?.session}
           />
         ) : game && viewKind === 'bluff' ? (
           <BluffPlayerScreen
@@ -477,9 +502,13 @@ export function PlayerApp() {
             offset={game.offset}
             action={sendAction}
             notify={showToast}
+            colors={room?.colors}
+            session={room?.session}
           />
         ) : room && room.status === 'lobby' ? (
           <LobbyWait room={room} youId={seat?.playerId ?? ''} name={currentName} />
+        ) : room ? (
+          <WaitingForGame room={room} youId={seat?.playerId ?? ''} name={currentName} />
         ) : (
           <div className="player-card">
             <div className="spinner" />
@@ -609,6 +638,7 @@ function LobbyWait({ room, youId, name }: { room: LobbyRoom; youId: string; name
           {room.players.map((p) => (
             <div key={p.id} className={`pick-row${p.connected ? '' : ' dead'}`}>
               <span className="tap-main">
+                <ColorDot color={room.colors[p.id]} />
                 <bdi>{p.name}</bdi>
                 {p.id === youId ? t('common.youSuffix') : ''}
               </span>
@@ -617,6 +647,8 @@ function LobbyWait({ room, youId, name }: { room: LobbyRoom; youId: string; name
           ))}
         </div>
       </div>
+
+      <SessionScoreboard session={room.session} colors={room.colors} className="player-card" />
 
       <div className="player-card">
         <div className="section-label">{t('lobby.upNext')}</div>
@@ -647,6 +679,47 @@ function LobbyWait({ room, youId, name }: { room: LobbyRoom; youId: string; name
           <p className="small muted">{t('lobby.noGameYet')}</p>
         )}
       </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Joined after the game started: queued for the next round            */
+/* ------------------------------------------------------------------ */
+
+function WaitingForGame({ room, youId, name }: { room: LobbyRoom; youId: string; name: string }) {
+  const { t } = useLocale();
+  const isWaiting = room.waiting.some((p) => p.id === youId);
+  return (
+    <div className="stack">
+      <div className="role-card crew">
+        <div className="role-kicker" dir="auto">
+          <bdi>{name ? t('lobby.youreInNamed', { name }) : t('lobby.youreIn')}</bdi>
+        </div>
+        <div className="role-name">{t('player.waitingNextGameTitle')}</div>
+        <p>{room.status === 'ended' ? t('player.waitingNextGameBodyEnded') : t('player.waitingNextGameBody')}</p>
+      </div>
+
+      {isWaiting ? (
+        <div className="player-card">
+          <div className="section-label">{t('player.currentPlayers')}</div>
+          <div className="tap-list">
+            {room.players.map((p) => (
+              <div key={p.id} className={`pick-row${p.connected ? '' : ' dead'}`}>
+                <span className="tap-main">
+                  <ColorDot color={room.colors[p.id]} />
+                  <bdi>{p.name}</bdi>
+                </span>
+                <span className="tap-side">
+                  {p.connected ? t('lobby.ready') : t('lobby.offline')}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
+      <SessionScoreboard session={room.session} colors={room.colors} className="player-card" />
     </div>
   );
 }

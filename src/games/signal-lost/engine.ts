@@ -5,6 +5,7 @@ import {
   type GameAction,
   type GameOver,
   type GamePlayer,
+  type GameViewOptions,
 } from '../types';
 import { actionNow, shuffle } from '../util';
 
@@ -387,6 +388,8 @@ export interface SignalNightView {
   canAct: boolean;
   /** Target selected by this player (cut target for Compromised, protect target for Medic). */
   yourPick: string | null;
+  /** Crew only: localized reminder of which night roles are still choosing. */
+  waitingOn: string | null;
   /** Compromised only: the other Compromised and their current picks. */
   teammates?: { id: string; name: string; alive: boolean; pick: string | null }[];
   /** Compromised only: ids of Compromised who have already picked. */
@@ -404,6 +407,8 @@ export interface SignalVoteView {
   eligible: boolean;
   votedIds: string[];
   totalVoters: number;
+  /** Eligible voters who have not cast a ballot yet. */
+  remainingVoters: number;
   yourVote: string | null;
 }
 
@@ -458,11 +463,15 @@ export function signalPlayerView(
   state: SignalLostState,
   playerId: string,
   locale: LocaleCode = 'en',
+  options: GameViewOptions = {},
 ): SignalPlayerView {
   const me = findPlayer(state, playerId);
   const cutOffId = state.day?.cutOffId ?? null;
   const spectator = me ? !me.alive : true;
-  const rolesRevealed = state.phase === 'over' || spectator;
+  // Direct engine callers keep the historical behaviour (ejected seats see roles);
+  // the room passes its host toggle, which defaults to off.
+  const revealToEjected = options.revealEjected ?? true;
+  const rolesRevealed = state.phase === 'over' || (spectator && revealToEjected);
 
   const players: SignalPublicPlayer[] = state.players.map((p) => {
     const base: SignalPublicPlayer = {
@@ -478,6 +487,16 @@ export function signalPlayerView(
   let night: SignalNightView | null = null;
   if (state.started && state.phase === 'night') {
     const canAct = Boolean(me && me.alive && (me.role === 'compromised' || me.role === 'medic'));
+    // Who a Crew member waits on is derived from the living roles only (never
+    // from secret picks), so the Medic's protect stays hidden from everyone else.
+    let waitingOn: string | null = null;
+    if (me && me.alive && me.role === 'crew') {
+      const saboteursAlive = aliveCompromised(state).length > 0;
+      const medicAlive = Boolean(aliveMedic(state));
+      if (saboteursAlive && medicAlive) waitingOn = t(locale, 'signalPlayer.waitingOnBoth');
+      else if (saboteursAlive) waitingOn = t(locale, 'signalPlayer.waitingOnSaboteurs');
+      else if (medicAlive) waitingOn = t(locale, 'signalPlayer.waitingOnMedic');
+    }
     night = {
       canAct,
       yourPick:
@@ -486,6 +505,7 @@ export function signalPlayerView(
           : me && me.alive && me.role === 'medic'
             ? state.night.protect
             : null,
+      waitingOn,
     };
     if (me && me.alive && me.role === 'compromised') {
       night.teammates = state.players
@@ -514,10 +534,12 @@ export function signalPlayerView(
   let vote: SignalVoteView | null = null;
   if (state.started && state.phase === 'vote') {
     const voters = eligibleVoters(state);
+    const votedIds = voters.filter((v) => Boolean(state.votes[v.id])).map((v) => v.id);
     vote = {
       eligible: Boolean(me && me.alive && me.id !== cutOffId),
-      votedIds: voters.filter((v) => Boolean(state.votes[v.id])).map((v) => v.id),
+      votedIds,
       totalVoters: voters.length,
+      remainingVoters: voters.length - votedIds.length,
       yourVote: me ? (state.votes[me.id] ?? null) : null,
     };
   }
@@ -570,6 +592,7 @@ export interface SignalHostView {
     votedNames: string[];
     eligibleIds: string[];
     totalVoters: number;
+    remainingVoters: number;
   } | null;
   lastVote: SignalVoteResultView | null;
   canSkip: boolean;
@@ -593,6 +616,7 @@ export function signalHostView(state: SignalLostState, locale: LocaleCode = 'en'
       votedNames: voted.map((v) => v.name),
       eligibleIds: voters.map((v) => v.id),
       totalVoters: voters.length,
+      remainingVoters: voters.length - voted.length,
     };
   }
 
@@ -632,6 +656,17 @@ export function signalHostView(state: SignalLostState, locale: LocaleCode = 'en'
     detail: localizedDetail(state, locale),
     timings: { nightMs: SIGNAL_NIGHT_MS, dayMs: SIGNAL_DAY_MS, voteMs: SIGNAL_VOTE_MS },
   };
+}
+
+/** Pure attribution of a team win to every player on the winning side. */
+export function signalWinningPlayerIds(state: SignalLostState, outcome: GameOver): string[] {
+  if (outcome.winner === 'crew') {
+    return state.players.filter((p) => p.role !== 'compromised').map((p) => p.id);
+  }
+  if (outcome.winner === 'compromised') {
+    return state.players.filter((p) => p.role === 'compromised').map((p) => p.id);
+  }
+  return [];
 }
 
 export { roleLabel };

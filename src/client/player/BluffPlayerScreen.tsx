@@ -1,12 +1,18 @@
 import { useEffect, useState } from 'react';
 import type { BluffPlayerView } from '../../games/bluff';
 import { useLocale } from '../../i18n';
-import { optionLetter } from '../ui';
+import { ColorDot, SessionScoreboard, optionLetter } from '../ui';
 import type { PlayerScreenProps } from './props';
 
 const MAX_FAKE_LENGTH = 120;
 
-export function BluffPlayerScreen({ view, action, notify }: PlayerScreenProps<BluffPlayerView>) {
+export function BluffPlayerScreen({
+  view,
+  action,
+  notify,
+  colors,
+  session,
+}: PlayerScreenProps<BluffPlayerView>) {
   const { t, n, locale } = useLocale();
   const [text, setText] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -48,7 +54,8 @@ export function BluffPlayerScreen({ view, action, notify }: PlayerScreenProps<Bl
   const header = (
     <div className="row" style={{ justifyContent: 'space-between', gap: 8 }}>
       <span className="pill pill-muted">{t('bluffPlayer.roundPill', { round: view.round })}</span>
-      <span className="pill pill-accent" dir="auto">
+      <span className="pill pill-accent pill-with-dot" dir="auto">
+        <ColorDot color={colors?.[view.readerId]} />
         <bdi>{t('bluffHost.readerPill', { name: view.readerName })}</bdi>
       </span>
       <span className="pill pill-ok">
@@ -91,9 +98,11 @@ export function BluffPlayerScreen({ view, action, notify }: PlayerScreenProps<Bl
               done={view.submittedIds.length}
               total={view.answererCount}
               names={answerers.map((p) => ({
+                id: p.id,
                 name: p.name,
                 done: view.submittedIds.includes(p.id),
               }))}
+              colors={colors}
             />
             <p className="small muted center-text">{t('bluffPlayer.onceLiesIn')}</p>
           </>
@@ -146,9 +155,11 @@ export function BluffPlayerScreen({ view, action, notify }: PlayerScreenProps<Bl
               done={view.submittedIds.length}
               total={view.answererCount}
               names={answerers.map((p) => ({
+                id: p.id,
                 name: p.name,
                 done: view.submittedIds.includes(p.id),
               }))}
+              colors={colors}
             />
           </>
         ) : (
@@ -176,10 +187,12 @@ export function BluffPlayerScreen({ view, action, notify }: PlayerScreenProps<Bl
               done={view.submittedIds.length}
               total={view.answererCount}
               names={answerers.map((p) => ({
+                id: p.id,
                 name: p.name,
                 done: view.submittedIds.includes(p.id),
               }))}
               footnote={t('bluffPlayer.waitingOtherLiesNote')}
+              colors={colors}
             />
           </>
         )}
@@ -222,7 +235,7 @@ export function BluffPlayerScreen({ view, action, notify }: PlayerScreenProps<Bl
               <div className="tap-list">
                 {view.options.map((option, index) => (
                   <div key={option.id} className="pick-row">
-                    <span className="tap-main" dir="auto">
+                    <span className="tap-main">
                       <span
                         className="option-letter"
                         style={{
@@ -245,10 +258,13 @@ export function BluffPlayerScreen({ view, action, notify }: PlayerScreenProps<Bl
               title={t('bluffHost.ballotsIn')}
               done={view.votedIds.length}
               total={view.voterCount}
+              remaining={view.remainingVoters}
               names={answerers.map((p) => ({
+                id: p.id,
                 name: p.name,
                 done: view.votedIds.includes(p.id),
               }))}
+              colors={colors}
             />
           </>
         ) : (
@@ -287,7 +303,7 @@ export function BluffPlayerScreen({ view, action, notify }: PlayerScreenProps<Bl
                       <span className="option-letter" style={{ width: 32, height: 32, fontSize: 15 }}>
                         {optionLetter(index, locale)}
                       </span>
-                      <span className="tap-main" dir="auto">
+                      <span className="tap-main">
                         {option.text}
                       </span>
                       <span className="tap-side">
@@ -309,10 +325,13 @@ export function BluffPlayerScreen({ view, action, notify }: PlayerScreenProps<Bl
               title={t('bluffHost.ballotsIn')}
               done={view.votedIds.length}
               total={view.voterCount}
+              remaining={view.remainingVoters}
               names={answerers.map((p) => ({
+                id: p.id,
                 name: p.name,
                 done: view.votedIds.includes(p.id),
               }))}
+              colors={colors}
             />
           </>
         )}
@@ -373,6 +392,13 @@ export function BluffPlayerScreen({ view, action, notify }: PlayerScreenProps<Bl
 
       {reveal ? (
         <>
+          {isReader ? (
+            <div className="banner banner-info">
+              {reveal.readerBonus
+                ? t('bluffPlayer.readerRevealEarned', { points: 500 })
+                : t('bluffPlayer.readerRevealNoBonus')}
+            </div>
+          ) : null}
           {yourRoundLine ? (
             <div className="player-card">
               <div className="section-label">{t('bluffPlayer.yourRound')}</div>
@@ -434,7 +460,15 @@ export function BluffPlayerScreen({ view, action, notify }: PlayerScreenProps<Bl
                 .filter((p) => p.points > 0)
                 .map((p) => (
                   <div key={p.playerId} className="row" style={{ justifyContent: 'space-between' }}>
-                    <span style={{ fontWeight: 650 }}>
+                    <span
+                      style={{
+                        fontWeight: 650,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 7,
+                      }}
+                    >
+                      <ColorDot color={colors?.[p.playerId]} />
                       <bdi>{p.name}</bdi>
                       {you && p.playerId === you.id ? t('common.youSuffix') : ''}
                     </span>
@@ -471,6 +505,7 @@ export function BluffPlayerScreen({ view, action, notify }: PlayerScreenProps<Bl
             >
               <span className="score-rank">{n(index + 1)}</span>
               <span className="score-name">
+                <ColorDot color={colors?.[p.id]} />
                 <bdi>{p.name}</bdi>
                 {p.id === view.readerId ? t('bluffPlayer.readerSuffix') : ''}
               </span>
@@ -484,6 +519,8 @@ export function BluffPlayerScreen({ view, action, notify }: PlayerScreenProps<Bl
           </p>
         ) : null}
       </div>
+
+      {over ? <SessionScoreboard session={session} colors={colors} className="player-card" /> : null}
     </div>
   );
 }
@@ -494,14 +531,18 @@ function WaitingCard({
   total,
   names,
   footnote,
+  remaining,
+  colors,
 }: {
   title: string;
   done: number;
   total: number;
-  names: { name: string; done: boolean }[];
+  names: { id: string; name: string; done: boolean }[];
   footnote?: string;
+  remaining?: number;
+  colors?: Record<string, string>;
 }) {
-  const { n } = useLocale();
+  const { t, n } = useLocale();
   const pct = total > 0 ? (done / total) * 100 : 0;
   return (
     <div className="player-card">
@@ -516,14 +557,22 @@ function WaitingCard({
       <div className="progress-track">
         <div className="progress-fill" style={{ width: `${pct}%` }} />
       </div>
+      {remaining !== undefined ? (
+        <p className="small muted" style={{ marginTop: 8 }}>
+          {t(
+            remaining === 1 ? 'common.ballotsRemaining_one' : 'common.ballotsRemaining_other',
+            { count: remaining },
+          )}
+        </p>
+      ) : null}
       <div className="name-chips" style={{ marginTop: 10 }}>
-        {names.map((entry, index) => (
+        {names.map((entry) => (
           <span
-            key={`${index}-${entry.name}`}
+            key={entry.id}
             className={`name-chip ${entry.done ? 'done' : 'waiting'}`}
-            dir="auto"
           >
             {entry.done ? '✓ ' : '… '}
+            <ColorDot color={colors?.[entry.id]} />
             <bdi>{entry.name}</bdi>
           </span>
         ))}

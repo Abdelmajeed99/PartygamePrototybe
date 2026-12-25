@@ -8,12 +8,33 @@ export interface LobbyPlayer {
   connected: boolean;
 }
 
+export interface SessionPlayerScore {
+  playerId: string;
+  name: string;
+  wins: number;
+  gamesPlayed: number;
+}
+
+export interface SessionScoreboard {
+  /** Completed games in this room since it was created. */
+  gamesPlayed: number;
+  players: SessionPlayerScore[];
+}
+
 export interface LobbyRoom {
   code: string;
   status: 'lobby' | 'playing' | 'ended';
   selectedGameId: string | null;
   players: LobbyPlayer[];
   games: GameSummary[];
+  /** Fixed per-seat colour assigned on join, keyed by player id (seated and waiting). */
+  colors: Record<string, string>;
+  /** Late arrivals waiting for the current game to finish before taking a seat. */
+  waiting: LobbyPlayer[];
+  /** Host toggle (Signal Lost): whether ejected players see hidden roles before game over. */
+  revealEjected: boolean;
+  /** Wins / games played across every completed game in this room. */
+  session: SessionScoreboard;
 }
 
 export interface ClientGameAction {
@@ -25,8 +46,11 @@ export type ClientMessage =
   | { type: 'host:create'; locale?: string }
   | { type: 'host:selectGame'; gameId: string }
   | { type: 'host:start' }
+  | { type: 'host:playAgain'; gameId?: string }
+  | { type: 'host:removePlayer'; playerId: string }
+  | { type: 'host:setRevealEjected'; enabled: boolean }
   | { type: 'host:action'; action: ClientGameAction }
-  | { type: 'player:join'; code: string; name?: string; token?: string; locale?: string }
+  | { type: 'player:join'; code: string; name?: string; token?: string; locale?: string; wait?: boolean }
   | { type: 'player:action'; action: ClientGameAction }
   | { type: 'client:setLocale'; locale: string };
 

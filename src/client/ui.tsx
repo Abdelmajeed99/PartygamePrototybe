@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useReducer, useState } from 'react';
 import { formatOptionLetter, useLocale, type LocaleCode } from '../i18n';
+import type { SessionScoreboard as SessionScoreboardData } from '../shared/protocol';
+import { isMuted, setMuted } from './feedback';
 
 export interface ToastState {
   id: number;
@@ -59,6 +61,92 @@ export function Countdown({ deadline, offset }: { deadline: number | null; offse
     >
       {n(minutes)}:{n(String(seconds).padStart(2, '0'))}
     </span>
+  );
+}
+
+/** Small fixed-colour dot shown beside a player's name. */
+export function ColorDot({ color, className = '' }: { color?: string; className?: string }) {
+  return (
+    <span
+      className={`color-dot${className ? ` ${className}` : ''}`}
+      style={color ? { background: color, borderColor: color } : undefined}
+      aria-hidden
+    />
+  );
+}
+
+/** One persisted sound/haptics mute control for the header. */
+export function MuteToggle() {
+  const { t } = useLocale();
+  const [muted, setMutedState] = useState(() => isMuted());
+  const label = muted ? t('feedback.unmute') : t('feedback.mute');
+  return (
+    <button
+      type="button"
+      className={`mute-toggle${muted ? ' muted' : ''}`}
+      aria-label={label}
+      title={label}
+      aria-pressed={muted}
+      onClick={() => {
+        const next = !muted;
+        setMuted(next);
+        setMutedState(next);
+      }}
+    >
+      <span aria-hidden>{muted ? '🔇' : '🔊'}</span>
+    </button>
+  );
+}
+
+/** Session scoreboard across every completed game in the room. */
+export function SessionScoreboard({
+  session,
+  colors,
+  className = '',
+}: {
+  session: SessionScoreboardData | null | undefined;
+  colors?: Record<string, string>;
+  className?: string;
+}) {
+  const { t, n } = useLocale();
+  if (!session || session.gamesPlayed === 0) return null;
+  const ranked = [...session.players].sort(
+    (a, b) => b.wins - a.wins || b.gamesPlayed - a.gamesPlayed || a.name.localeCompare(b.name),
+  );
+  return (
+    <div className={`session-board${className ? ` ${className}` : ''}`}>
+      <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+        <div className="section-label" style={{ marginBottom: 0 }}>
+          {t('session.title')}
+        </div>
+        <span className="pill pill-muted">
+          {t('session.gamesPlayed', { count: session.gamesPlayed })}
+        </span>
+      </div>
+      <table className="session-table">
+        <thead>
+          <tr>
+            <th>{t('session.player')}</th>
+            <th>{t('session.wins')}</th>
+            <th>{t('session.games')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {ranked.map((entry) => (
+            <tr key={entry.playerId}>
+              <td>
+                <span className="session-name">
+                  <ColorDot color={colors?.[entry.playerId]} />
+                  <bdi>{entry.name}</bdi>
+                </span>
+              </td>
+              <td>{n(entry.wins)}</td>
+              <td>{n(entry.gamesPlayed)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 

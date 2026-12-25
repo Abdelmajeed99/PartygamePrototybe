@@ -1,12 +1,15 @@
 import type { SignalHostView, SignalRole } from '../../games/signal-lost';
+import type { SessionScoreboard as SessionScoreboardData } from '../../shared/protocol';
 import { useLocale, type Translate } from '../../i18n';
-import { Countdown, ForwardIcon } from '../ui';
+import { ColorDot, Countdown, ForwardIcon, SessionScoreboard } from '../ui';
 
 interface HostBoardProps<TView> {
   view: TView;
   deadline: number | null;
   offset: number;
   onAction: (type: string, payload?: Record<string, unknown>) => void;
+  colors?: Record<string, string>;
+  session?: SessionScoreboardData | null;
 }
 
 function roleTagClass(role: SignalRole): string {
@@ -24,6 +27,8 @@ export function SignalLostHostBoard({
   deadline,
   offset,
   onAction,
+  colors,
+  session,
 }: HostBoardProps<SignalHostView>) {
   const { t, n } = useLocale();
   const alive = view.players.filter((p) => p.alive);
@@ -109,13 +114,24 @@ export function SignalLostHostBoard({
                   }}
                 />
               </div>
+              <p className="small muted" style={{ marginTop: 8 }} dir="auto">
+                <bdi>
+                  {t(
+                    view.vote.remainingVoters === 1
+                      ? 'common.ballotsRemaining_one'
+                      : 'common.ballotsRemaining_other',
+                    { count: view.vote.remainingVoters },
+                  )}
+                </bdi>
+              </p>
             </div>
             <div className="name-chips">
               {view.vote.eligibleIds.map((id) => {
                 const done = view.vote!.votedIds.includes(id);
                 return (
-                  <span key={id} className={`name-chip ${done ? 'done' : 'waiting'}`} dir="auto">
+                  <span key={id} className={`name-chip ${done ? 'done' : 'waiting'}`}>
                     {done ? '✓ ' : '… '}
+                    <ColorDot color={colors?.[id]} />
                     <bdi>{nameOf(id)}</bdi>
                   </span>
                 );
@@ -181,7 +197,8 @@ export function SignalLostHostBoard({
                   key={p.id}
                   className={`roster-chip${p.alive ? '' : ' dead'}${p.cutOff ? ' cut' : ''}`}
                 >
-                  <span className="rname" dir="auto">
+                  <span className="rname">
+                    <ColorDot color={colors?.[p.id]} />
                     <bdi>{p.name}</bdi>
                   </span>
                   <span className="row" style={{ gap: 5, flexWrap: 'nowrap' }}>
@@ -223,6 +240,10 @@ export function SignalLostHostBoard({
             </p>
           </div>
         </div>
+
+        {view.phase === 'over' && session && session.gamesPlayed > 0 ? (
+          <SessionScoreboard session={session} colors={colors} className="card side-card" />
+        ) : null}
 
         {view.lastVote && view.phase !== 'over' ? (
           <div className="card side-card">

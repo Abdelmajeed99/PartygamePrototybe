@@ -1,15 +1,20 @@
 import type { BluffHostView } from '../../games/bluff';
+import type { SessionScoreboard as SessionScoreboardData } from '../../shared/protocol';
 import { useLocale } from '../../i18n';
-import { ForwardIcon, optionLetter } from '../ui';
+import { ColorDot, ForwardIcon, SessionScoreboard, optionLetter } from '../ui';
 
 export function BluffHostBoard({
   view,
   onAction,
+  colors,
+  session,
 }: {
   view: BluffHostView;
   deadline: number | null;
   offset: number;
   onAction: (type: string, payload?: Record<string, unknown>) => void;
+  colors?: Record<string, string>;
+  session?: SessionScoreboardData | null;
 }) {
   const { t, n, locale } = useLocale();
   const answerers = view.players.filter((p) => !p.isReader);
@@ -66,8 +71,9 @@ export function BluffHostBoard({
               {answerers.map((p) => {
                 const done = view.submittedNames.includes(p.name);
                 return (
-                  <span key={p.id} className={`name-chip ${done ? 'done' : 'waiting'}`} dir="auto">
+                  <span key={p.id} className={`name-chip ${done ? 'done' : 'waiting'}`}>
                     {done ? '✓ ' : '… '}
+                    <ColorDot color={colors?.[p.id]} />
                     <bdi>{p.name}</bdi>
                   </span>
                 );
@@ -118,13 +124,24 @@ export function BluffHostBoard({
                   }}
                 />
               </div>
+              <p className="small muted" style={{ marginTop: 8 }} dir="auto">
+                <bdi>
+                  {t(
+                    view.remainingVoters === 1
+                      ? 'common.ballotsRemaining_one'
+                      : 'common.ballotsRemaining_other',
+                    { count: view.remainingVoters },
+                  )}
+                </bdi>
+              </p>
             </div>
             <div className="name-chips">
               {answerers.map((p) => {
                 const done = view.votedNames.includes(p.name);
                 return (
-                  <span key={p.id} className={`name-chip ${done ? 'done' : 'waiting'}`} dir="auto">
+                  <span key={p.id} className={`name-chip ${done ? 'done' : 'waiting'}`}>
                     {done ? '✓ ' : '… '}
+                    <ColorDot color={colors?.[p.id]} />
                     <bdi>{p.name}</bdi>
                   </span>
                 );
@@ -246,7 +263,8 @@ export function BluffHostBoard({
                 >
                   <span className="score-rank">{n(index + 1)}</span>
                   <span className="score-name">
-                    <bdi>{p.name}</bdi>{' '}
+                    <ColorDot color={colors?.[p.id]} />
+                    <bdi>{p.name}</bdi>
                     {p.isReader ? (
                       <span className="tag tag-cut" style={{ marginInlineStart: 4 }}>
                         {t('bluffHost.readerTag')}
@@ -274,6 +292,10 @@ export function BluffHostBoard({
             })}
           </div>
         </div>
+
+        {view.phase === 'over' && session && session.gamesPlayed > 0 ? (
+          <SessionScoreboard session={session} colors={colors} className="card side-card" />
+        ) : null}
 
         <div className="card side-card">
           <div className="card-eyebrow">{t('bluffHost.scoring')}</div>

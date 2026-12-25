@@ -442,6 +442,41 @@ export const en = {
   'signalPlayer.dayQuiet': 'A quiet night — nobody was cut off.',
   'signalPlayer.dayQuietSmall': 'Everyone can vote today.',
   'signalPlayer.roleSuffixReader': ' · Reader',
+  'error.gameNotOver': 'The game is not over yet.',
+  'error.playerNotFound': 'That player is no longer in the lobby.',
+  'error.cannotRemoveConnected': 'Only disconnected players can be removed.',
+  'feedback.mute': 'Mute sound',
+  'feedback.unmute': 'Unmute sound',
+  'session.title': 'Session scoreboard',
+  'session.gamesPlayed': 'Games played: {count}',
+  'session.player': 'Player',
+  'session.wins': 'Wins',
+  'session.games': 'Games',
+  'common.ballotsRemaining_one': '1 ballot still out',
+  'common.ballotsRemaining_other': '{count} ballots still out',
+  'host.playAgain': 'Play again',
+  'host.switchGame': 'Switch to {game}',
+  'host.showRolesToEjected': 'Show roles to ejected players',
+  'host.removePlayer': 'Remove {name}',
+  'host.waitingForNext': 'Waiting for the next game: {names}',
+  'host.loadingGame': 'Getting the game ready…',
+  'player.waitingNextGameTitle': 'You are in line for the next game',
+  'player.waitingNextGameBody':
+    'The current game is still running. Stay here — you will join the lobby automatically when the host starts the next round.',
+  'signalPlayer.waitingOnBoth': 'Waiting on the saboteurs and the Medic to choose…',
+  'signalPlayer.waitingOnSaboteurs': 'Waiting on the saboteurs to choose…',
+  'signalPlayer.waitingOnMedic': 'Waiting on the Medic to choose…',
+  'signalPlayer.spectatingRolesHidden': 'Spectating — roles hidden',
+  'signalPlayer.spectatorHiddenBlurb':
+    'You have been ejected. Roles stay hidden until the game is over.',
+  'signalPlayer.spectatingDayHidden':
+    'You are spectating. The roles will be revealed when the game is over.',
+  'player.waitingNextGameBodyEnded':
+    'The round just finished. Stay here — you will join the lobby automatically when the host starts the next game.',
+  'player.currentPlayers': 'Playing now',
+  'bluffPlayer.readerRevealEarned': 'Round result for you: +{points} reader bonus.',
+  'bluffPlayer.readerRevealNoBonus':
+    'Round result for you: nobody found the real answer, so no reader bonus this round.',
 } as const;
 
 export type MessageKey = keyof typeof en;

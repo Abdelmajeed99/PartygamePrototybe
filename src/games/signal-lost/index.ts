@@ -2,6 +2,7 @@ import type { GameDefinition } from '../types';
 import {
   createSignalLost,
   signalIsOver,
+  signalWinningPlayerIds,
   reduceSignalLost,
   signalHostView,
   signalPlayerView,
@@ -22,5 +23,6 @@ export const signalLost: GameDefinition<SignalLostState> = {
   playerView: signalPlayerView,
   hostView: signalHostView,
   isOver: signalIsOver,
+  winningPlayerIds: signalWinningPlayerIds,
   phaseDeadline: (state) => (state.started && state.phase !== 'over' ? state.deadline : null),
 };

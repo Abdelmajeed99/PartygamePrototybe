@@ -1718,3 +1718,204 @@ html[lang='ar'] .toast {
 html[lang='ar'] .locale-switcher {
   font-size: 14px;
 }
+
+/* ---------- Seat colours, mute toggle, waiting & session ---------- */
+
+.tap-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.color-dot {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.78);
+  box-shadow: 0 0 0 1px rgba(2, 6, 23, 0.65);
+  vertical-align: -1px;
+}
+
+.role-card .role-kicker {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pill-with-dot {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.name-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.player-chip .seat-name {
+  min-width: 0;
+}
+
+.roster-chip .rname {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.roster-chip .rname bdi {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.score-name {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.mute-toggle {
+  width: 38px;
+  height: 38px;
+  flex: 0 0 auto;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.32);
+  background: rgba(15, 22, 38, 0.75);
+  color: var(--text);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  transition: border-color 0.15s ease, opacity 0.15s ease;
+}
+
+.mute-toggle:hover {
+  border-color: rgba(56, 189, 248, 0.6);
+}
+
+.mute-toggle.muted {
+  opacity: 0.65;
+  border-style: dashed;
+}
+
+.toggle-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(15, 22, 38, 0.6);
+  color: #cbd5e1;
+  font-size: 13.5px;
+  font-weight: 650;
+  line-height: 1.2;
+  cursor: pointer;
+  user-select: none;
+}
+
+.toggle-inline input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+  flex: 0 0 auto;
+}
+
+.header-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.chip-remove {
+  width: 25px;
+  height: 25px;
+  flex: 0 0 auto;
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(251, 113, 133, 0.45);
+  background: rgba(251, 113, 133, 0.12);
+  color: #fecdd3;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.chip-remove:hover {
+  background: rgba(251, 113, 133, 0.25);
+}
+
+.waiting-block {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px dashed rgba(148, 163, 184, 0.25);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.session-board {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.session-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 15px;
+}
+
+.session-table th {
+  text-align: start;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+.session-table td {
+  padding: 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  vertical-align: middle;
+}
+
+.session-table tr:last-child td {
+  border-bottom: none;
+}
+
+.session-table th:not(:first-child),
+.session-table td:not(:first-child) {
+  text-align: center;
+  width: 72px;
+  font-variant-numeric: tabular-nums;
+}
+
+.session-name {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  font-weight: 650;
+  min-width: 0;
+}

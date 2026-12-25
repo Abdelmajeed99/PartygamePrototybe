@@ -5,7 +5,19 @@ import type { GameOutcome } from '../games/types';
 import { useLocale } from '../i18n';
 import { BluffHostBoard } from './host/BluffHostBoard';
 import { SignalLostHostBoard } from './host/SignalLostHostBoard';
-import { ForwardIcon, HostClosedScreen, LocaleSwitcher, Toast, useToast } from './ui';
+import type { BluffHostView } from '../games/bluff';
+import type { SignalHostView } from '../games/signal-lost';
+import {
+  ColorDot,
+  ForwardIcon,
+  HostClosedScreen,
+  LocaleSwitcher,
+  MuteToggle,
+  SessionScoreboard,
+  Toast,
+  useToast,
+} from './ui';
+import { bluffHostFeedback, signalHostFeedback, useFeedback } from './feedback';
 
 type HostPhase = 'connecting' | 'lobby' | 'game' | 'closed';
 
@@ -88,6 +100,11 @@ export function HostApp() {
           break;
         case 'room:update':
           setRoom(message.room);
+          // Play again / switch game: the room is back in the lobby.
+          if (message.room.status === 'lobby') {
+            setGameState(null);
+            setPhase((current) => (current === 'game' ? 'lobby' : current));
+          }
           break;
         case 'game:hostView':
           setGameState({
@@ -158,6 +175,15 @@ export function HostApp() {
     }
   }, []);
 
+  // Sound/haptics derive purely from the incoming view; reset to null between games.
+  const hostFeedbackSnapshot =
+    room && gameState
+      ? room.selectedGameId === 'bluff'
+        ? bluffHostFeedback(gameState.view as BluffHostView)
+        : signalHostFeedback(gameState.view as SignalHostView)
+      : null;
+  useFeedback(hostFeedbackSnapshot);
+
   if (phase === 'connecting') {
     return (
       <div className="center-screen">
@@ -208,6 +234,8 @@ export function HostApp() {
           joinUrl={joinUrl}
           onSelectGame={(gameId) => send({ type: 'host:selectGame', gameId })}
           onStart={() => send({ type: 'host:start' })}
+          onRemovePlayer={(playerId) => send({ type: 'host:removePlayer', playerId })}
+          onSetRevealEjected={(enabled) => send({ type: 'host:setRevealEjected', enabled })}
         />
         <Toast toast={toast} onDismiss={dismissToast} />
       </>
@@ -216,6 +244,7 @@ export function HostApp() {
 
   // phase === 'game'
   const selectedGame = roomNow.games.find((g) => g.id === roomNow.selectedGameId) ?? null;
+  const otherGame = roomNow.games.find((g) => g.id !== roomNow.selectedGameId) ?? null;
   const connectedCount = roomNow.players.filter((p) => p.connected).length;
   return (
     <>
@@ -241,12 +270,37 @@ export function HostApp() {
               </div>
             </div>
           </div>
-          <div className="row">
+          <div className="row header-actions">
+            <MuteToggle />
             <LocaleSwitcher compact />
+            {roomNow.selectedGameId === 'signal-lost' ? (
+              <RevealToggle
+                enabled={roomNow.revealEjected}
+                onChange={(enabled) => send({ type: 'host:setRevealEjected', enabled })}
+              />
+            ) : null}
             {gameState?.isOver ? (
-              <button className="btn-primary btn-small" type="button" onClick={newRoom}>
-                {t('host.startNewRoom')}
-              </button>
+              <>
+                <button
+                  className="btn-primary btn-small"
+                  type="button"
+                  onClick={() => send({ type: 'host:playAgain' })}
+                >
+                  {t('host.playAgain')}
+                </button>
+                {otherGame ? (
+                  <button
+                    className="btn-secondary btn-small"
+                    type="button"
+                    onClick={() => send({ type: 'host:playAgain', gameId: otherGame.id })}
+                  >
+                    {t('host.switchGame', { game: otherGame.name })}
+                  </button>
+                ) : null}
+                <button className="btn-secondary btn-small" type="button" onClick={newRoom}>
+                  {t('host.startNewRoom')}
+                </button>
+              </>
             ) : null}
           </div>
         </header>
@@ -257,6 +311,8 @@ export function HostApp() {
               view={gameState.view as never}
               deadline={gameState.deadline}
               offset={gameState.offset}
+              colors={roomNow.colors}
+              session={roomNow.session}
               onAction={(type, payload) => send({ type: 'host:action', action: { type, payload } })}
             />
           ) : (
@@ -264,6 +320,8 @@ export function HostApp() {
               view={gameState.view as never}
               deadline={gameState.deadline}
               offset={gameState.offset}
+              colors={roomNow.colors}
+              session={roomNow.session}
               onAction={(type, payload) => send({ type: 'host:action', action: { type, payload } })}
             />
           )
@@ -278,6 +336,26 @@ export function HostApp() {
   );
 }
 
+function RevealToggle({
+  enabled,
+  onChange,
+}: {
+  enabled: boolean;
+  onChange: (enabled: boolean) => void;
+}) {
+  const { t } = useLocale();
+  return (
+    <label className="toggle-inline">
+      <input
+        type="checkbox"
+        checked={enabled}
+        onChange={(event) => onChange(event.target.checked)}
+      />
+      <span>{t('host.showRolesToEjected')}</span>
+    </label>
+  );
+}
+
 /* ------------------------------------------------------------------ */
 /* Lobby                                                               */
 /* ------------------------------------------------------------------ */
@@ -289,6 +367,8 @@ function HostLobby({
   joinUrl,
   onSelectGame,
   onStart,
+  onRemovePlayer,
+  onSetRevealEjected,
 }: {
   room: LobbyRoom;
   code: string;
@@ -296,6 +376,8 @@ function HostLobby({
   joinUrl: string;
   onSelectGame: (gameId: string) => void;
   onStart: () => void;
+  onRemovePlayer: (playerId: string) => void;
+  onSetRevealEjected: (enabled: boolean) => void;
 }) {
   const { t, n } = useLocale();
   const [qr, setQr] = useState<string | null>(null);
@@ -361,7 +443,8 @@ function HostLobby({
             <div className="brand-sub">{t('app.tagline')}</div>
           </div>
         </div>
-        <div className="row">
+        <div className="row header-actions">
+          <MuteToggle />
           <LocaleSwitcher compact />
           <span className="pill pill-accent">{t('host.roomPill', { code })}</span>
           <span className="pill pill-muted">{t('host.localWifiOnly')}</span>
@@ -431,10 +514,22 @@ function HostLobby({
               {room.players.map((player, index) => (
                 <li key={player.id} className={`player-chip${player.connected ? '' : ' offline'}`}>
                   <span className="seat-num">{n(index + 1)}</span>
-                  <span className="seat-name" dir="auto">
+                  <ColorDot color={room.colors[player.id]} />
+                  <span className="seat-name">
                     <bdi>{player.name}</bdi>
                   </span>
                   {!player.connected ? <span className="tiny muted">{t('host.offline')}</span> : null}
+                  {!player.connected ? (
+                    <button
+                      type="button"
+                      className="chip-remove"
+                      aria-label={t('host.removePlayer', { name: player.name })}
+                      title={t('host.removePlayer', { name: player.name })}
+                      onClick={() => onRemovePlayer(player.id)}
+                    >
+                      <span aria-hidden>✕</span>
+                    </button>
+                  ) : null}
                   <span
                     className={`online-dot${player.connected ? '' : ' offline'}`}
                     title={player.connected ? t('host.online') : t('host.offlineReconnect')}
@@ -443,6 +538,25 @@ function HostLobby({
               ))}
             </ul>
           )}
+          {room.waiting.length > 0 ? (
+            <div className="waiting-block">
+              <p className="small muted" dir="auto">
+                <bdi>
+                  {t('host.waitingForNext', {
+                    names: room.waiting.map((p) => p.name).join(t('common.listSeparator')),
+                  })}
+                </bdi>
+              </p>
+              <div className="name-chips">
+                {room.waiting.map((player) => (
+                  <span key={player.id} className="name-chip">
+                    <ColorDot color={room.colors[player.id]} />
+                    <bdi>{player.name}</bdi>
+                  </span>
+                ))}
+              </div>
+            </div>
+          ) : null}
           {count > 0 && connected < count ? (
             <p className="small muted" style={{ marginTop: 12 }}>
               {t('host.offlineKept')}
@@ -499,8 +613,17 @@ function HostLobby({
             <bdi>{startHint}</bdi>
           </span>
         </div>
+        <div className="start-row" style={{ marginTop: 12 }}>
+          <RevealToggle enabled={room.revealEjected} onChange={onSetRevealEjected} />
+        </div>
         <div className="lobby-foot">{t('host.lobbyFoot')}</div>
       </section>
+
+      {room.session.gamesPlayed > 0 ? (
+        <section className="card" style={{ marginTop: 22 }}>
+          <SessionScoreboard session={room.session} colors={room.colors} />
+        </section>
+      ) : null}
     </div>
   );
 }

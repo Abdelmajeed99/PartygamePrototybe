@@ -403,6 +403,8 @@ export interface BluffPlayerView {
   answererCount: number;
   votedIds: string[];
   voterCount: number;
+  /** Answerers who have not voted yet. */
+  remainingVoters: number;
   yourAnswer: string | null;
   yourVote: string | null;
   options: { id: string; text: string; isOwnFake: boolean; selected: boolean }[] | null;
@@ -426,6 +428,8 @@ export function bluffPlayerView(
   const rawReveal = state.phase === 'reveal' || state.phase === 'over' ? state.lastRound : null;
   const reveal = rawReveal ? localizeRound(rawReveal, state, locale) : null;
   const canSeeTruth = isReader || reveal !== null;
+  const votedIds =
+    state.phase === 'voting' ? answerers.filter((p) => state.votes[p.id] !== undefined).map((p) => p.id) : [];
 
   return {
     game: 'bluff',
@@ -445,9 +449,9 @@ export function bluffPlayerView(
       ? answerers.filter((p) => state.answers[p.id] !== undefined).map((p) => p.id)
       : [],
     answererCount: answerers.length,
-    votedIds:
-      state.phase === 'voting' ? answerers.filter((p) => state.votes[p.id] !== undefined).map((p) => p.id) : [],
+    votedIds,
     voterCount: answerers.length,
+    remainingVoters: answerers.length - votedIds.length,
     yourAnswer: me ? (state.answers[me.id] ?? null) : null,
     yourVote: me ? (state.votes[me.id] ?? null) : null,
     options:
@@ -489,6 +493,7 @@ export interface BluffHostView {
   submittedNames: string[];
   voterCount: number;
   votedCount: number;
+  remainingVoters: number;
   votedNames: string[];
   options: { id: string; text: string }[] | null;
   reveal: BluffRoundResult | null;
@@ -527,6 +532,7 @@ export function bluffHostView(state: BluffState, locale: LocaleCode = 'en'): Blu
     submittedNames: submitted.map((p) => p.name),
     voterCount: answerers.length,
     votedCount: voted.length,
+    remainingVoters: answerers.length - voted.length,
     votedNames: voted.map((p) => p.name),
     options:
       state.phase === 'voting' && state.options

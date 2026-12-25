@@ -23,6 +23,12 @@ export interface GamePlayer {
 
 import type { LocaleCode } from '../i18n';
 
+/** Extra per-room options passed alongside a view; engines may ignore them. */
+export interface GameViewOptions {
+  /** Signal Lost: show hidden roles to ejected spectators before game over. */
+  revealEjected?: boolean;
+}
+
 export interface GameAction {
   /** Player id for player intents, HOST_ID for host intents, SYSTEM_ID for engine lifecycle. */
   playerId: string;
@@ -51,11 +57,13 @@ export interface GameDefinition<State = any> {
   /** Pure transition. Must return the same state reference for any invalid action. */
   reduce(state: State, action: GameAction, rng: () => number): State;
   /** Private view for one player. Must never contain another player's secret information. */
-  playerView(state: State, playerId: string, locale?: LocaleCode): unknown;
+  playerView(state: State, playerId: string, locale?: LocaleCode, options?: GameViewOptions): unknown;
   /** Shared screen view. Must never contain hidden information. */
   hostView(state: State, locale?: LocaleCode): unknown;
   /** Pure. Returns null until the game has a winner. */
   isOver(state: State, locale?: LocaleCode): GameOver | null;
+  /** Optional pure attribution of a team outcome to the winning player ids. */
+  winningPlayerIds?(state: State, outcome: GameOutcome): string[];
   /** Absolute ms timestamp at which the current phase times out, or null when untimed. */
   phaseDeadline?(state: State): number | null;
 }

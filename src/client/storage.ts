@@ -1,6 +1,7 @@
 const SEAT_PREFIX = 'party-platform:seat:';
 const LAST_CODE_KEY = 'party-platform:last-code';
 const LAST_NAME_KEY = 'party-platform:last-name';
+const MUTED_KEY = 'party-platform:muted';
 
 export interface SavedSeat {
   token: string;
@@ -73,4 +74,13 @@ export function loadLastCode(): string {
 
 export function saveLastCode(code: string): void {
   safeSet(LAST_CODE_KEY, code);
+}
+
+/** Sound is on by default; only an explicit stored preference turns it off. */
+export function loadMuted(): boolean {
+  return safeGet(MUTED_KEY) === '1';
+}
+
+export function saveMuted(muted: boolean): void {
+  safeSet(MUTED_KEY, muted ? '1' : '0');
 }

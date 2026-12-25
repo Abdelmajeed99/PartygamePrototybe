@@ -16,6 +16,7 @@ import type {
   LobbyRoom,
   RoomClosedReason,
   ServerMessage,
+  SessionScoreboard,
 } from '../shared/protocol';
 
 export interface Peer {
@@ -24,6 +25,11 @@ export interface Peer {
 }
 
 export type RoomStatus = 'lobby' | 'playing' | 'ended';
+
+interface SessionEntry {
+  wins: number;
+  gamesPlayed: number;
+}
 
 interface RoomPlayer {
   id: string;
@@ -37,6 +43,11 @@ export interface Room {
   code: string;
   hostPeer: Peer;
   players: RoomPlayer[];
+  waiting: RoomPlayer[];
+  colors: Record<string, string>;
+  session: Map<string, SessionEntry>;
+  sessionGamesPlayed: number;
+  revealEjected: boolean;
   selectedGameId: string | null;
   status: RoomStatus;
   game: GameDefinition<any> | null;
@@ -57,6 +68,22 @@ const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const CODE_LENGTH = 4;
 const NAME_MAX = 16;
 const TIMER_CUSHION_MS = 15;
+
+/** Fixed, high-contrast seat colours readable on the dark theme for 10+ seats. */
+export const SEAT_COLORS = [
+  '#38bdf8',
+  '#fb7185',
+  '#34d399',
+  '#fbbf24',
+  '#a78bfa',
+  '#f472b6',
+  '#22d3ee',
+  '#fb923c',
+  '#4ade80',
+  '#e879f9',
+  '#60a5fa',
+  '#facc15',
+] as const;
 
 function randomToken(bytes: number): string {
   return randomBytes(bytes).toString('hex');
@@ -93,6 +120,22 @@ function send(peer: Peer, message: ServerMessage): void {
   } catch {
     // A dead socket must never take the room down; the close handler cleans up.
   }
+}
+
+function pickSeatColor(room: Room): string {
+  const used = new Set(Object.values(room.colors));
+  const free = SEAT_COLORS.find((color) => !used.has(color));
+  if (free) return free;
+  return SEAT_COLORS[Object.keys(room.colors).length % SEAT_COLORS.length]!;
+}
+
+function ensureSessionEntry(room: Room, playerId: string): SessionEntry {
+  let entry = room.session.get(playerId);
+  if (!entry) {
+    entry = { wins: 0, gamesPlayed: 0 };
+    room.session.set(playerId, entry);
+  }
+  return entry;
 }
 
 function gameNameKey(gameId: string): MessageKey {
@@ -188,6 +231,15 @@ export class RoomManager {
       case 'host:start':
         this.withHostRoom(peer, (room) => this.startGame(room, peer));
         return;
+      case 'host:playAgain':
+        this.withHostRoom(peer, (room) => this.playAgain(room, peer, message.gameId));
+        return;
+      case 'host:removePlayer':
+        this.withHostRoom(peer, (room) => this.removePlayer(room, peer, message.playerId));
+        return;
+      case 'host:setRevealEjected':
+        this.withHostRoom(peer, (room) => this.setRevealEjected(room, peer, message.enabled));
+        return;
       case 'host:action':
         this.withHostRoom(peer, (room) => {
           const action = parseGameAction(message.action);
@@ -263,7 +315,8 @@ export class RoomManager {
     if (!membership || membership.room.closed) return;
     const room = membership.room;
     send(peer, { type: 'room:update', room: this.lobbyRoom(room, this.localeOf(peer)) });
-    if (room.status !== 'lobby' && room.game && room.state !== null) {
+    const seated = room.players.some((p) => p.id === membership.playerId);
+    if (seated && room.status !== 'lobby' && room.game && room.state !== null) {
       this.sendPlayerGameView(room, peer, membership.playerId);
     }
   }
@@ -293,6 +346,11 @@ export class RoomManager {
       code,
       hostPeer: peer,
       players: [],
+      waiting: [],
+      colors: {},
+      session: new Map(),
+      sessionGamesPlayed: 0,
+      revealEjected: false,
       selectedGameId: null,
       status: 'lobby',
       game: null,
@@ -380,6 +438,79 @@ export class RoomManager {
     this.broadcastGame(room);
   }
 
+  /** Host returns everyone from the results screen to the lobby, keeping seats and session. */
+  private playAgain(room: Room, hostPeer: Peer, gameId: unknown): void {
+    if (room.status !== 'ended') {
+      this.sendError(hostPeer, 'GAME_NOT_OVER', 'error.gameNotOver');
+      return;
+    }
+    if (gameId !== undefined) {
+      if (typeof gameId !== 'string') {
+        this.sendError(hostPeer, 'UNKNOWN_GAME', 'error.pickGame');
+        return;
+      }
+      const nextGame = getGame(gameId);
+      if (!nextGame) {
+        this.sendError(hostPeer, 'UNKNOWN_GAME', 'error.unknownGame');
+        return;
+      }
+      room.selectedGameId = nextGame.id;
+    }
+    if (room.timer) {
+      clearTimeout(room.timer);
+      room.timer = null;
+    }
+    room.status = 'lobby';
+    room.game = null;
+    room.state = null;
+    // Players who arrived while the game was running take seats for the next game.
+    for (const waiter of room.waiting) {
+      ensureSessionEntry(room, waiter.id);
+      room.players.push(waiter);
+    }
+    room.waiting = [];
+    this.broadcastLobby(room);
+  }
+
+  /** Host removes a disconnected seat from the lobby so it does not hold a place. */
+  private removePlayer(room: Room, hostPeer: Peer, playerId: unknown): void {
+    if (room.status !== 'lobby') {
+      this.sendError(hostPeer, 'ALREADY_STARTED', 'error.alreadyStarted');
+      return;
+    }
+    if (typeof playerId !== 'string') {
+      this.sendError(hostPeer, 'BAD_MESSAGE', 'error.badRequest');
+      return;
+    }
+    const index = room.players.findIndex((p) => p.id === playerId);
+    if (index < 0) {
+      this.sendError(hostPeer, 'PLAYER_NOT_FOUND', 'error.playerNotFound');
+      return;
+    }
+    const player = room.players[index]!;
+    if (player.connected) {
+      this.sendError(hostPeer, 'PLAYER_CONNECTED', 'error.cannotRemoveConnected');
+      return;
+    }
+    room.players.splice(index, 1);
+    delete room.colors[player.id];
+    room.session.delete(player.id);
+    this.broadcastLobby(room);
+  }
+
+  /** Host toggle: whether ejected Signal Lost spectators see roles before game over. */
+  private setRevealEjected(room: Room, hostPeer: Peer, enabled: unknown): void {
+    if (typeof enabled !== 'boolean') {
+      this.sendError(hostPeer, 'BAD_MESSAGE', 'error.badRequest');
+      return;
+    }
+    room.revealEjected = enabled;
+    this.broadcastLobby(room);
+    if (room.status !== 'lobby' && room.game && room.state !== null) {
+      this.broadcastGame(room);
+    }
+  }
+
   /* ------------------------------------------------------------------ */
   /* Player flow                                                         */
   /* ------------------------------------------------------------------ */
@@ -405,14 +536,19 @@ export class RoomManager {
 
     // Reconnect: a valid seat token always wins, even after the game has started.
     if (typeof message.token === 'string' && message.token.length > 0) {
-      const existing = room.players.find((p) => p.token === message.token);
+      const existing =
+        room.players.find((p) => p.token === message.token) ??
+        room.waiting.find((p) => p.token === message.token);
       if (existing) {
         this.attachPlayer(peer, room, existing);
         return;
       }
     }
 
-    if (room.status !== 'lobby') {
+    // Late arrivals with the wait capability queue in the lobby instead of erroring;
+    // legacy clients still get the historical JOIN_AFTER_START error.
+    const lateJoin = room.status !== 'lobby';
+    if (lateJoin && message.wait !== true) {
       this.sendError(peer, 'JOIN_AFTER_START', 'error.joinAfterStart');
       return;
     }
@@ -428,7 +564,7 @@ export class RoomManager {
     }
 
     const capacity = this.capacity(room);
-    if (room.players.length >= capacity) {
+    if (room.players.length + room.waiting.length >= capacity) {
       const selected = room.selectedGameId ? getGame(room.selectedGameId) : undefined;
       if (selected) {
         this.sendError(peer, 'ROOM_FULL', 'error.roomFullGame', {
@@ -449,7 +585,10 @@ export class RoomManager {
       connected: true,
       peer,
     };
-    room.players.push(player);
+    ensureSessionEntry(room, player.id);
+    room.colors[player.id] = pickSeatColor(room);
+    if (lateJoin) room.waiting.push(player);
+    else room.players.push(player);
     this.playerRooms.set(peer, { room, playerId: player.id });
     send(peer, {
       type: 'player:joined',
@@ -458,10 +597,16 @@ export class RoomManager {
       code: room.code,
       room: this.lobbyRoom(room, this.localeOf(peer)),
     });
+    if (lateJoin) {
+      this.sendLobbyToHost(room);
+      this.notifyWaiting(room, peer);
+      return;
+    }
     this.broadcastLobby(room);
   }
 
   private attachPlayer(peer: Peer, room: Room, player: RoomPlayer): void {
+    const isWaiting = room.waiting.includes(player);
     // Free the peer if it was bound to a different seat.
     const current = this.playerRooms.get(peer);
     if (current && (current.room !== room || current.playerId !== player.id)) {
@@ -501,11 +646,13 @@ export class RoomManager {
       return;
     }
 
-    // Mid-game or game over: send this seat its own filtered view immediately.
-    if (room.game && room.state !== null) {
+    // Mid-game or game over: seated players get their own filtered view immediately;
+    // waiting players only get lobby snapshots until the host returns to the lobby.
+    if (!isWaiting && room.game && room.state !== null) {
       this.sendPlayerGameView(room, peer, player.id);
     }
     this.sendLobbyToHost(room);
+    if (isWaiting) this.notifyWaiting(room, peer);
   }
 
   private detachPlayerPeer(peer: Peer): void {
@@ -514,7 +661,8 @@ export class RoomManager {
     this.playerRooms.delete(peer);
     const { room, playerId } = membership;
     if (room.closed) return;
-    const player = room.players.find((p) => p.id === playerId);
+    const player =
+      room.players.find((p) => p.id === playerId) ?? room.waiting.find((p) => p.id === playerId);
     if (!player || player.peer !== peer) return;
     player.peer = null;
     player.connected = false;
@@ -523,6 +671,19 @@ export class RoomManager {
       this.broadcastLobby(room);
     } else {
       this.sendLobbyToHost(room);
+      this.notifyWaiting(room);
+    }
+  }
+
+  /** Sends the current lobby snapshot to every waiting player except `exceptPeer`. */
+  private notifyWaiting(room: Room, exceptPeer?: Peer): void {
+    if (room.closed) return;
+    for (const waiter of room.waiting) {
+      if (!waiter.peer || waiter.peer === exceptPeer) continue;
+      send(waiter.peer, {
+        type: 'room:update',
+        room: this.lobbyRoom(room, this.localeOf(waiter.peer)),
+      });
     }
   }
 
@@ -589,11 +750,24 @@ export class RoomManager {
     const locale = this.localeOf(peer);
     send(peer, {
       type: 'game:view',
-      view: game.playerView(state, playerId, locale),
+      view: game.playerView(state, playerId, locale, { revealEjected: room.revealEjected }),
       deadline: game.phaseDeadline?.(state) ?? null,
       serverNow: this.now(),
       isOver: game.isOver(state, locale),
     });
+  }
+
+  private recordSessionResult(room: Room, game: GameDefinition<any>, state: any, over: GameOutcome): void {
+    const winners = new Set<string>(
+      game.winningPlayerIds?.(state, over) ??
+        room.players.filter((p) => p.id === over.winner).map((p) => p.id),
+    );
+    room.sessionGamesPlayed += 1;
+    for (const player of room.players) {
+      const entry = ensureSessionEntry(room, player.id);
+      entry.gamesPlayed += 1;
+      if (winners.has(player.id)) entry.wins += 1;
+    }
   }
 
   private broadcastGame(room: Room): void {
@@ -601,9 +775,14 @@ export class RoomManager {
     const game = room.game;
     const state = room.state;
     const over: GameOutcome | null = game.isOver(state);
-    if (over) room.status = 'ended';
+    const justEnded = Boolean(over) && room.status !== 'ended';
+    if (over) {
+      if (justEnded) this.recordSessionResult(room, game, state, over!);
+      room.status = 'ended';
+    }
     const deadline = game.phaseDeadline?.(state) ?? null;
     const serverNow = this.now();
+    const options = { revealEjected: room.revealEjected };
 
     const hostLocale = this.localeOf(room.hostPeer);
     send(room.hostPeer, {
@@ -618,12 +797,13 @@ export class RoomManager {
       const locale = this.localeOf(player.peer);
       send(player.peer, {
         type: 'game:view',
-        view: game.playerView(state, player.id, locale),
+        view: game.playerView(state, player.id, locale, options),
         deadline,
         serverNow,
         isOver: game.isOver(state, locale),
       });
     }
+    if (justEnded) this.broadcastLobby(room);
     this.scheduleTimer(room, deadline);
   }
 
@@ -661,20 +841,44 @@ export class RoomManager {
   /* Lobby snapshots and room teardown                                   */
   /* ------------------------------------------------------------------ */
 
+  private sessionScoreboard(room: Room): SessionScoreboard {
+    return {
+      gamesPlayed: room.sessionGamesPlayed,
+      players: room.players.map((p) => {
+        const entry = room.session.get(p.id);
+        return {
+          playerId: p.id,
+          name: p.name,
+          wins: entry?.wins ?? 0,
+          gamesPlayed: entry?.gamesPlayed ?? 0,
+        };
+      }),
+    };
+  }
+
   private lobbyRoom(room: Room, locale: LocaleCode): LobbyRoom {
+    const toLobbyPlayer = (p: RoomPlayer): LobbyPlayer => ({
+      id: p.id,
+      name: p.name,
+      connected: p.connected,
+    });
     return {
       code: room.code,
       status: room.status,
       selectedGameId: room.selectedGameId,
-      players: room.players.map<LobbyPlayer>((p) => ({ id: p.id, name: p.name, connected: p.connected })),
+      players: room.players.map(toLobbyPlayer),
       games: gameSummaries(locale),
+      colors: { ...room.colors },
+      waiting: room.waiting.map(toLobbyPlayer),
+      revealEjected: room.revealEjected,
+      session: this.sessionScoreboard(room),
     };
   }
 
   private broadcastLobby(room: Room): void {
     if (room.closed) return;
     send(room.hostPeer, { type: 'room:update', room: this.lobbyRoom(room, this.localeOf(room.hostPeer)) });
-    for (const player of room.players) {
+    for (const player of [...room.players, ...room.waiting]) {
       if (player.peer) {
         send(player.peer, {
           type: 'room:update',
@@ -704,7 +908,7 @@ export class RoomManager {
     if (this.hostRooms.get(room.hostPeer) === room) this.hostRooms.delete(room.hostPeer);
 
     const messageKey = closedMessageKey(reason);
-    for (const player of room.players) {
+    for (const player of [...room.players, ...room.waiting]) {
       const peer = player.peer;
       player.peer = null;
       player.connected = false;

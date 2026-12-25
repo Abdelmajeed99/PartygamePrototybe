@@ -7,7 +7,7 @@ import type {
   SignalVoteResultView,
 } from '../../games/signal-lost';
 import { useLocale, type Translate } from '../../i18n';
-import { Countdown } from '../ui';
+import { ColorDot, Countdown, SessionScoreboard } from '../ui';
 import type { PlayerScreenProps } from './props';
 
 function roleTitle(role: SignalRole, t: Translate): string {
@@ -49,6 +49,7 @@ function Roster({
   onPick,
   votedIds,
   emptyText,
+  colors,
 }: {
   players: SignalPublicPlayer[];
   youId: string;
@@ -57,6 +58,7 @@ function Roster({
   onPick?: (id: string) => void;
   votedIds?: string[];
   emptyText?: string;
+  colors?: Record<string, string>;
 }) {
   const { t } = useLocale();
   if (players.length === 0) {
@@ -84,7 +86,8 @@ function Roster({
                 if (!selected) onPick(p.id);
               }}
             >
-              <span className="tap-main" dir="auto">
+              <span className="tap-main">
+                <ColorDot color={colors?.[p.id]} />
                 <bdi>{p.name}</bdi>
               </span>
               <span className="tap-side" dir="auto">
@@ -95,7 +98,8 @@ function Roster({
         }
         return (
           <div key={p.id} className={`pick-row${p.alive ? '' : ' dead'}`}>
-            <span className="tap-main" dir="auto">
+            <span className="tap-main">
+              <ColorDot color={colors?.[p.id]} />
               <bdi>{p.name}</bdi>
             </span>
             <span className="tap-side" dir="auto">
@@ -170,7 +174,14 @@ function DayReport({
   );
 }
 
-export function SignalPlayerScreen({ view, deadline, offset, action }: PlayerScreenProps<SignalPlayerView>) {
+export function SignalPlayerScreen({
+  view,
+  deadline,
+  offset,
+  action,
+  colors,
+  session,
+}: PlayerScreenProps<SignalPlayerView>) {
   const { t, n } = useLocale();
   const { you, night, vote } = view;
   const nameOf = (id: string | null): string =>
@@ -219,8 +230,9 @@ export function SignalPlayerScreen({ view, deadline, offset, action }: PlayerScr
         </div>
         <div className="player-card">
           <div className="section-label">{t('signalPlayer.allRoles')}</div>
-          <Roster players={view.players} youId={you.id} showRoles />
+          <Roster players={view.players} youId={you.id} showRoles colors={colors} />
         </div>
+        <SessionScoreboard session={session} colors={colors} className="player-card" />
       </div>
     );
   }
@@ -241,7 +253,9 @@ export function SignalPlayerScreen({ view, deadline, offset, action }: PlayerScr
               {t('signalPlayer.spectatingRound')}
             </p>
             <p className="small muted" style={{ marginTop: 6 }}>
-              {t('signalPlayer.spectatingNightBlurb')}
+              {showRoles
+                ? t('signalPlayer.spectatingNightBlurb')
+                : t('signalPlayer.spectatorHiddenBlurb')}
             </p>
           </div>
           {view.lastVote ? (
@@ -253,7 +267,7 @@ export function SignalPlayerScreen({ view, deadline, offset, action }: PlayerScr
           ) : null}
           <div className="player-card">
             <div className="section-label">{t('signalPlayer.players')}</div>
-            <Roster players={view.players} youId={you.id} showRoles={showRoles} />
+            <Roster players={view.players} youId={you.id} showRoles={showRoles} colors={colors} />
           </div>
         </>
       );
@@ -286,7 +300,8 @@ export function SignalPlayerScreen({ view, deadline, offset, action }: PlayerScr
                     className="row"
                     style={{ justifyContent: 'space-between', flexWrap: 'nowrap' }}
                   >
-                    <span style={{ fontWeight: 700, fontSize: 17 }} dir="auto">
+                    <span style={{ fontWeight: 700, fontSize: 17, display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+                      <ColorDot color={colors?.[mate.id]} />
                       <bdi>{mate.name}</bdi>
                     </span>
                     <span className="small muted" style={{ textAlign: 'end' }} dir="auto">
@@ -326,6 +341,7 @@ export function SignalPlayerScreen({ view, deadline, offset, action }: PlayerScr
               selectedId={night.yourPick}
               onPick={(id) => action('PICK_TARGET', { targetId: id })}
               emptyText={t('signalPlayer.noTargets')}
+              colors={colors}
             />
           </div>
         </>
@@ -360,6 +376,7 @@ export function SignalPlayerScreen({ view, deadline, offset, action }: PlayerScr
               showRoles={false}
               selectedId={night.yourPick}
               onPick={(id) => action('PROTECT', { targetId: id })}
+              colors={colors}
             />
           </div>
         </>
@@ -374,6 +391,11 @@ export function SignalPlayerScreen({ view, deadline, offset, action }: PlayerScr
               {t('signalPlayer.crewNightBlurb')}
             </p>
           </div>
+          {night.waitingOn ? (
+            <div className="banner banner-info" dir="auto">
+              <bdi>{night.waitingOn}</bdi>
+            </div>
+          ) : null}
           {view.lastVote ? (
             <div className="banner banner-neutral">
               <span className="tiny muted strong">{t('signalPlayer.lastVoteUpper')}</span>
@@ -383,7 +405,7 @@ export function SignalPlayerScreen({ view, deadline, offset, action }: PlayerScr
           ) : null}
           <div className="player-card">
             <div className="section-label">{t('signalPlayer.players')}</div>
-            <Roster players={view.players} youId={you.id} showRoles={false} />
+            <Roster players={view.players} youId={you.id} showRoles={false} colors={colors} />
           </div>
         </>
       );
@@ -412,7 +434,9 @@ export function SignalPlayerScreen({ view, deadline, offset, action }: PlayerScr
           <div className="section-label">{t('signalPlayer.whatNow')}</div>
           <p style={{ fontSize: 15, lineHeight: 1.5 }}>
             {view.spectator
-              ? t('signalPlayer.spectatingDay')
+              ? showRoles
+                ? t('signalPlayer.spectatingDay')
+                : t('signalPlayer.spectatingDayHidden')
               : you.cutOff
                 ? t('signalPlayer.cutOffDay')
                 : t('signalPlayer.dayBlurb')}
@@ -420,7 +444,7 @@ export function SignalPlayerScreen({ view, deadline, offset, action }: PlayerScr
         </div>
         <div className="player-card">
           <div className="section-label">{t('signalPlayer.players')}</div>
-          <Roster players={view.players} youId={you.id} showRoles={showRoles} />
+          <Roster players={view.players} youId={you.id} showRoles={showRoles} colors={colors} />
         </div>
       </>
     );
@@ -467,6 +491,16 @@ export function SignalPlayerScreen({ view, deadline, offset, action }: PlayerScr
             <div className="progress-track">
               <div className="progress-fill" style={{ width: `${pct}%` }} />
             </div>
+            <p className="small muted" style={{ marginTop: 8 }} dir="auto">
+              <bdi>
+                {t(
+                  vote.remainingVoters === 1
+                    ? 'common.ballotsRemaining_one'
+                    : 'common.ballotsRemaining_other',
+                  { count: vote.remainingVoters },
+                )}
+              </bdi>
+            </p>
           </div>
         </div>
 
@@ -490,6 +524,7 @@ export function SignalPlayerScreen({ view, deadline, offset, action }: PlayerScr
               selectedId={vote.yourVote}
               onPick={(id) => action('VOTE', { targetId: id })}
               emptyText={t('signalPlayer.noOneToVote')}
+              colors={colors}
             />
           </div>
         ) : (
@@ -500,6 +535,7 @@ export function SignalPlayerScreen({ view, deadline, offset, action }: PlayerScr
               youId={you.id}
               showRoles={showRoles}
               votedIds={vote.votedIds}
+              colors={colors}
             />
           </div>
         )}
@@ -511,8 +547,13 @@ export function SignalPlayerScreen({ view, deadline, offset, action }: PlayerScr
     <div className="stack">
       <div className={`role-card ${roleClass}`}>
         <div className="role-kicker" dir="auto">
-          {view.spectator ? t('signalPlayer.spectatingRoles') : t('signalPlayer.secretRole')}
+          {view.spectator && !showRoles
+            ? t('signalPlayer.spectatingRolesHidden')
+            : view.spectator
+              ? t('signalPlayer.spectatingRoles')
+              : t('signalPlayer.secretRole')}
           {t('common.partSeparator')}
+          <ColorDot color={colors?.[you.id]} />
           <bdi>{you.name}</bdi>
         </div>
         <div className="role-name">
@@ -521,7 +562,11 @@ export function SignalPlayerScreen({ view, deadline, offset, action }: PlayerScr
           {!view.spectator && you.role === 'medic' ? ' ✚' : null}
         </div>
         <p>
-          {view.spectator ? t('signalPlayer.spectatorBlurb') : roleBlurb(you.role, t)}
+          {view.spectator
+            ? showRoles
+              ? t('signalPlayer.spectatorBlurb')
+              : t('signalPlayer.spectatorHiddenBlurb')
+            : roleBlurb(you.role, t)}
         </p>
       </div>
       {nightBody}
