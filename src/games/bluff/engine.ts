@@ -430,6 +430,8 @@ export function bluffPlayerView(
   const canSeeTruth = isReader || reveal !== null;
   const votedIds =
     state.phase === 'voting' ? answerers.filter((p) => state.votes[p.id] !== undefined).map((p) => p.id) : [];
+  // Ballots are only "out" while the voting phase is running.
+  const remainingVoters = state.phase === 'voting' ? answerers.length - votedIds.length : 0;
 
   return {
     game: 'bluff',
@@ -451,7 +453,7 @@ export function bluffPlayerView(
     answererCount: answerers.length,
     votedIds,
     voterCount: answerers.length,
-    remainingVoters: answerers.length - votedIds.length,
+    remainingVoters,
     yourAnswer: me ? (state.answers[me.id] ?? null) : null,
     yourVote: me ? (state.votes[me.id] ?? null) : null,
     options:
@@ -532,7 +534,7 @@ export function bluffHostView(state: BluffState, locale: LocaleCode = 'en'): Blu
     submittedNames: submitted.map((p) => p.name),
     voterCount: answerers.length,
     votedCount: voted.length,
-    remainingVoters: answerers.length - voted.length,
+    remainingVoters: state.phase === 'voting' ? answerers.length - voted.length : 0,
     votedNames: voted.map((p) => p.name),
     options:
       state.phase === 'voting' && state.options

@@ -9,6 +9,8 @@ Ships with two games:
 
 Every screen and both games are **English and Arabic** with full right-to-left mirroring, and each device picks its own language — one room can mix languages live (see [Languages & RTL](#languages--rtl)).
 
+Platform-wide it also has per-seat **player colours**, a cross-game **session scoreboard**, **Play again / switch game** from the results screen without rejoining, a late-join waiting queue, host removal of disconnected lobby seats, hidden roles for ejected spectators by default, live waiting/ballot indicators, and **synthesised sound + haptics** with a single mute toggle (see [Platform features](#platform-features)).
+
 Adding another game takes one folder plus one line in the registry (see [Adding a third game](#adding-a-third-game)).
 
 ---
@@ -50,6 +52,21 @@ Set a different port with `PORT=4000 npm run dev` (PowerShell: `$env:PORT=4000; 
 
 Rooms live **in memory only**. When the host page disconnects (tab closed/refreshed) the room ends immediately and players are told. Refreshing a **player** page is safe: their seat is restored automatically from a token saved in `localStorage`.
 
+The **speaker button** in every header mutes/unmutes sound and haptics (on by default, saved per device in `localStorage` under `party-platform:muted`). On the results screen the host can press **Play again** or **Switch to Bluff / Signal Lost** to send the whole room back to the lobby without anyone rescanning or rejoining; seats, names, languages, colours and session scores survive.
+
+---
+
+## Platform features
+
+- **Player colours.** Every seat gets a fixed, high-contrast colour from a 12-colour palette at join. Colours are stored only in room state (`room.colors`), shown next to player names on the host board and on every phone (including roster, pickers and scoreboards), stay stable across Play again and are freed when a seat is removed.
+- **Cross-game session scoreboard.** The room counts games played and wins per seated player across Signal Lost and Bluff. It lives in `RoomManager` (`room.session`, `sessionGamesPlayed`), never in engine state, and is shown on the host and phone results screens and in the lobby after each game. Signal Lost attributes a Crew win to every non-Compromised seat and a Compromised win to every Compromised seat via the optional pure plugin hook `winningPlayerIds(state, outcome)`; Bluff uses the winner player from `outcome`. Waiting newcomers get a session entry when they are seated on Play again.
+- **Play again / switch game.** On the results screen the host's `host:playAgain` (optionally with `gameId`) validates that the game is over and returns `status` to `lobby` with the same room code, seats, names, languages, colours, reveal setting and session table, promoting any waiting players. `host:start` then launches the next game immediately.
+- **Late arrivals wait.** A join sent with `wait: true` (the client default) during a running game or results screen queues the newcomer in `room.waiting` instead of erroring: they receive lobby snapshots, no game views, can reconnect with their token, and count toward room capacity. They are seated automatically on Play again. Legacy join messages without `wait: true` still receive `JOIN_AFTER_START`.
+- **Host controls.** In the lobby the host can remove a **disconnected** seat (`host:removePlayer`), freeing its place, colour and session entry; connected players and seats during a game are rejected. The host can also toggle **Show roles to ejected players** (default off) with `host:setRevealEjected`, which re-sends live game views when toggled mid-game.
+- **Spectator privacy (Signal Lost).** Ejected players watch the same board as everyone else, but their phone hides all roles (including who was ejected) by default; roles become visible to them only after game over or when the host enables the reveal toggle. Direct engine callers keep the historical default (`revealEjected` defaults to true when no option is passed), while the room passes its own setting explicitly.
+- **Waiting states.** No screen is left blank: at night a Crew player who cannot act sees who they are waiting on ("the saboteurs" / "the Medic" / both, computed only from living roles, never from secret picks); during votes the host and phones show how many ballots are still out (Signal Lost and Bluff); in Bluff the Reader's phone explicitly shows the round result and whether they earned the no-truth bonus.
+- **Sound & haptics.** All audio is synthesised client-side with WebAudio (no asset files or network requests): short, quiet, distinct cues for your turn to act, phase change, vote counted, round result and game won. `navigator.vibrate` fires on your turn and on elimination. Both are disabled by the one header mute toggle (also persisted) and are progressive enhancements — engines in `src/games/` remain pure with no audio, DOM or timers. CSS animation and transitions respect `prefers-reduced-motion`.
+
 ---
 
 ## How to play
@@ -75,11 +92,11 @@ A social-deduction game of saboteurs aboard a dying relay station.
 - **Crew wins** the moment every Compromised has been ejected.
 - **Compromised win** the moment their living count is equal to or greater than everyone else still alive (the Medic counts on the Crew side).
 
-Ejected players become spectators: they see everyone's role on their phone, can watch the game continue, and take no actions. After the game ends all roles are revealed on the host screen and on phones.
+Ejected players become spectators and watch the same board as everyone else. By default their phone hides every role (including the role of the player just ejected); all roles are revealed to them and on the host screen only once the game ends. The host can enable **Show roles to ejected players** in the header (default off) to reveal roles to spectators while play continues. A Crew player with no night action sees who they are waiting on, and during the vote every phone and the host show how many ballots are still out.
 
-**On your phone:** at night the Compromised and Medic get a tappable list of targets (you can change your pick until the night resolves); Crew just wait. During the vote, eligible voters tap a name to cast their vote. Countdowns come from the server clock, so phone clock skew doesn't matter.
+**On your phone:** at night the Compromised and Medic get a tappable list of targets with seat colours (you can change your pick until the night resolves); Crew see who they are waiting on. During the vote, eligible voters tap a name to cast their vote, see how many ballots are still out, and can change their vote until the last ballot lands. Countdowns come from the server clock, so phone clock skew doesn't matter.
 
-**On the host screen:** the big display never shows secret roles during play. It walks through Night → Morning report → Vote → result, shows how many ballots are in, and reveals roles when the game ends. Buttons: **Call the vote now** during the day; **Start a new room** after the game.
+**On the host screen:** the big display never shows secret roles during play. It walks through Night → Morning report → Vote → result, shows how many ballots are in (and how many are still out), and reveals roles when the game ends. Buttons: **Call the vote now** during the day; on the results screen **Play again**, **Switch to Bluff**, or **Start a new room**. The header also carries the seat-colour roster, the ejected-spectator role toggle, the mute toggle and the session scoreboard after the game.
 
 ### Bluff (3–10 players)
 
@@ -101,9 +118,9 @@ A game of believable lies.
 
 First player to reach **5000** points after a round wins. If several players cross 5000 in the same round, the highest score wins; an exact tie goes to the earliest seat. Bluff is untimed — the host advances from reveal to the next round (70+ questions are built in and shuffled; rounds keep going if they run out).
 
-**On your phone:** non-Readers type a lie and later tap the answer they think is true (letters A/B/C…, your own lie is marked and disabled; your current vote is highlighted). The Reader sees the real answer on their phone to read along. After each round the phone shows the truth, who voted for what, and the scoreboard.
+**On your phone:** non-Readers type a lie and later tap the answer they think is true (letters A/B/C…, your own lie is marked and disabled; your current vote is highlighted). The Reader sees the real answer on their phone to read along. While answering and voting, the phone shows how many answers or ballots are still out. At reveal the Reader's phone shows the round result as a banner (including whether the no-truth +500 bonus was earned); after each round the phone shows the truth, who voted for what, the scoreboard and the room's session scoreboard.
 
-**On the host screen:** question, reading progress / ballot progress, the shuffled options during voting (without the truth), then the full reveal and live scoreboard.
+**On the host screen:** question, reading progress / ballot progress (answers and ballots still out), the shuffled options during voting (without the truth), then the full reveal, live scoreboard and session scoreboard. From the results screen **Play again** returns everyone to the lobby or **Switch to Signal Lost** changes the game.
 
 ---
 
@@ -113,7 +130,7 @@ The platform ships in **English** and **Arabic** (Modern Standard Arabic, فصح
 
 - **Server-side localization.** The server tracks a locale per connection (set at `host:create` / `player:join` and changeable at any time with `client:setLocale`). Every room snapshot, lobby, game view, error message, `room:closed` notice and toast is rendered in that peer's locale, and switching locale re-sends the current lobby / game view immediately so nothing is lost mid-round. Game content localizes per viewer too: Bluff draws from the locale's question bank (70 questions written natively in Arabic in `src/locales/ar-content.ts`; the English bank in `src/games/bluff/questions.ts` is untouched), and Signal Lost role text, win details and round outcomes come from the catalog. Secret roles stay role ids in views — the client localizes their labels.
 - **Direction comes from the locale.** The locale registry declares `dir` (`ltr` for `en`, `rtl` for `ar`) and the active locale sets `<html lang dir>`. A tiny pre-paint script in `src/client/index.html` applies the stored locale before first paint, so there is no LTR→RTL flash on reload. Unknown tags fall back to English and regional tags normalize (`ar-EG` → `ar`).
-- **True RTL mirroring, not just right-aligned text.** The stylesheet uses CSS logical properties throughout (`margin-inline-start/end`, `padding-inline`, `inset-inline-*`, `border-start/end`, `text-align: start/end`) and no physical `left`/`right` layout properties. Direction-implying icons (the next / advance arrow in `src/client/ui.tsx`) mirror automatically via `html[dir='rtl'] .dir-icon`. Player names and other mixed Arabic/Latin strings are wrapped in `<bdi>` or marked `dir="auto"` so lists never scramble; room codes, join links and inputs stay `dir="ltr"`. Multiple-choice options use Arabic letters `أ ب ج د …` in Arabic (`optionLetters` in the locale registry).
+- **True RTL mirroring, not just right-aligned text.** The stylesheet uses CSS logical properties throughout (`margin-inline-start/end`, `padding-inline`, `inset-inline-*`, `border-start/end`, `text-align: start/end`) and no physical `left`/`right` layout properties. Direction-implying icons (the next / advance arrow in `src/client/ui.tsx`) mirror automatically via `html[dir='rtl'] .dir-icon`. Player names and other mixed Arabic/Latin strings are wrapped in `<bdi>` or marked `dir="auto"` so lists never scramble; room codes, join links and inputs stay `dir="ltr"`. **Tappable player rows** (`.pick-row .tap-main`) never carry `dir="auto"`: `.tap-main` is `flex: 1; text-align: start`, so every row starts at the inline-start edge (left in English, right in Arabic) for Latin and Arabic names alike, with the seat-colour dot moving to the matching side. Multiple-choice options use Arabic letters `أ ب ج د …` in Arabic (`optionLetters` in the locale registry).
 - **Arabic typography.** `src/client/main.tsx` loads **IBM Plex Sans Arabic** (the Arabic subset from `@fontsource/ibm-plex-sans-arabic`) for Arabic; `html[lang='ar']` bumps the base size to 17px with line-height `1.6` and `letter-spacing: 0`. English keeps the system font stack.
 - **Numerals.** Every timer, score, vote count and interpolated number goes through the single formatter `formatNumber()` in `src/i18n/index.ts`. Arabic defaults to Western digits (`0123456789`); changing the `digits: 'arabic'` field on the `ar` registry entry switches all of them to `٠١٢٣٤٥٦٧٨٩` at once.
 - **No hardcoded UI copy.** Every user-facing string in the client goes through `t()`; the catalog is a flat `Record<MessageKey, string>` and `MessageKey` is derived from the English file, so a missing key in any other locale fails the type check.
@@ -154,6 +171,10 @@ Each image shows the same room and the same game state after switching the same 
 
 ![Host lobby: English LTR on the left, Arabic RTL on the right](docs/screenshots/host-lobby-side-by-side.png)
 
+**Host — lobby (seat colours, reveal-toggle control, mute)**
+
+![Host lobby with colours and controls: English LTR on the left, Arabic RTL on the right](docs/screenshots/host-lobby-colors-side-by-side.png)
+
 **Host — Bluff, round 1 (making up a lie)**
 
 ![Host Bluff round: English LTR on the left, Arabic RTL on the right](docs/screenshots/host-bluff-round-side-by-side.png)
@@ -177,6 +198,22 @@ Each image shows the same room and the same game state after switching the same 
 **Phone — Signal Lost, night (secret role and target picker)**
 
 ![Phone Signal Lost night: English LTR on the left, Arabic RTL on the right](docs/screenshots/player-signal-night-side-by-side.png)
+
+**Phone — Signal Lost, target picker RTL alignment fix (mixed Latin/Arabic names, every row starts inline-start)**
+
+![Phone Signal Lost target picker alignment: English LTR on the left, Arabic RTL on the right](docs/screenshots/player-signal-targets-rtl-alignment-side-by-side.png)
+
+**Phone — Signal Lost, Crew waiting at night (waiting-on text, seat colours, aligned roster)**
+
+![Phone Signal Lost Crew night waiting: English LTR on the left, Arabic RTL on the right](docs/screenshots/player-signal-crew-waiting-side-by-side.png)
+
+**Host — Signal Lost game over (session scoreboard, Play again / Switch to Bluff, revealed roles)**
+
+![Host Signal Lost game over session scoreboard: English LTR on the left, Arabic RTL on the right](docs/screenshots/host-signal-session-side-by-side.png)
+
+**Phone — Signal Lost game over (session scoreboard, revealed roles)**
+
+![Phone Signal Lost game over session scoreboard: English LTR on the left, Arabic RTL on the right](docs/screenshots/player-signal-session-side-by-side.png)
 
 More captures live in `docs/screenshots/` (individual single-language full-page shots for every state above, `host-signal-night-side-by-side.png`, `player-bluff-round-side-by-side.png`, `player-signal-day-side-by-side.png`, and `room-closed-ar.png` showing the server-pushed "room closed" notice in Arabic).
 
@@ -206,14 +243,20 @@ export interface GameDefinition<TState> {
 
   create(players: GamePlayer[], rng: () => number): TState;
   reduce(state: TState, action: GameAction, rng: () => number): TState;
-  playerView(state: TState, playerId: string, locale?: LocaleCode): unknown;
+  playerView(
+    state: TState,
+    playerId: string,
+    locale?: LocaleCode,
+    options?: { revealEjected?: boolean }, // optional host-controlled spectator setting
+  ): unknown;
   hostView(state: TState, locale?: LocaleCode): unknown;
   isOver(state: TState, locale?: LocaleCode): GameOver | null;
   phaseDeadline?(state: TState): number | null; // ms epoch, or null when untimed
+  winningPlayerIds?(state: TState, outcome: GameOutcome): string[]; // optional pure winner attribution
 }
 ```
 
-The lobby shows a game's title and blurb from the catalog keys `game.<id>.name` and `game.<id>.description` (see `gameSummaries(locale)` in `src/games/index.ts`), so adding a game also means adding those two keys to every locale file. `playerView`, `hostView` and `isOver` receive the viewer's locale (default `'en'`); use `t(locale, 'some.key')` from `src/i18n` for any text in views and outcomes so phones and the host screen can be in different languages at once.
+The lobby shows a game's title and blurb from the catalog keys `game.<id>.name` and `game.<id>.description` (see `gameSummaries(locale)` in `src/games/index.ts`), so adding a game also means adding those two keys to every locale file. `playerView`, `hostView` and `isOver` receive the viewer's locale (default `'en'`); use `t(locale, 'some.key')` from `src/i18n` for any text in views and outcomes so phones and the host screen can be in different languages at once. The optional 4th `playerView` argument carries room-level presentation options (currently `revealEjected`); games that do not need it can ignore it. The optional `winningPlayerIds` lets a game attribute a team win to multiple seats for the session scoreboard; if omitted, the room credits the player whose id equals `outcome.winner`.
 
 Rules the platform relies on:
 
@@ -369,13 +412,16 @@ src/
   shared/protocol.ts      Wire message types shared by server and client
   server/
     index.ts              HTTP + WebSocket server, static files, heartbeat
-    room.ts               RoomManager: rooms, seats, tokens, timers, per-peer locales
+    room.ts               RoomManager: rooms, seats, tokens, timers, per-peer locales,
+                          seat colours, waiting queue, session scores, Play again
     static.ts             Static file serving for the built client
     lan.ts                LAN IP detection
   client/                 React 18 + Vite single-page app
     HostApp.tsx, PlayerApp.tsx, ui.tsx (shared components + locale switcher), host/, player/
+    feedback.ts           WebAudio cue synth, haptics, FeedbackTracker, mute state
+    storage.ts            localStorage helpers (seat token, locale, mute, last room)
     main.tsx, index.html  Entry, Arabic font import, pre-paint lang/dir script
-    styles.css            Logical-property layout, RTL rules, Arabic typography
+    styles.css            Logical-property layout, RTL rules, seat dots, reduced motion
 docs/screenshots/         Side-by-side English/Arabic RTL proof screenshots
 dist/client/              Built client (generated by npm run build)
 ```
@@ -385,18 +431,23 @@ dist/client/              Built client (generated by npm run build)
 - **Per-player views only.** The server never sends the full game state; each phone gets `playerView(state, itsSeat, locale)` and the host gets `hostView(state, locale)`. Secret roles/answers exist only inside the engine state on the server.
 - **Per-peer locale.** Each WebSocket connection carries a locale (default `en`; `host:create` / `player:join` send the initial locale and `client:setLocale` changes it later). The server never stores translated text in game state: it renders lobby snapshots, game views, the game-over detail, errors and room notices in the receiving peer's locale and resyncs just that peer when its locale changes. Bluff stores question indices and draws the text from each viewer's locale bank, so every screen shows the same question number in its own language.
 - **Timers.** When a view is broadcast, `RoomManager` reads `phaseDeadline(state)`. If there is a deadline and the game isn't over, it sets a `setTimeout` for the remaining time (+15 ms cushion), fires `TIMEOUT` as the system actor, and reschedules if the engine hasn't reached the deadline yet. Changing state always clears and recomputes the timer.
-- **Reconnect tokens.** Joining returns a random seat token. Phones store `{ token, playerId, name }` in `localStorage` per room code and send it on reconnect. A valid token reclaims the same seat at any point (even mid-game); if the seat is currently connected from another tab, that old socket is told `SESSION_REPLACED` and closed. New players can't join once the game has started (`JOIN_AFTER_START`), and seats beyond the selected game's `maxPlayers` are rejected (`ROOM_FULL`).
+- **Reconnect tokens.** Joining returns a random seat token. Phones store `{ token, playerId, name }` in `localStorage` per room code and send it on reconnect. A valid token reclaims the same seat at any point (even mid-game) — the server finds it in seated `players` or in the `waiting` queue, keeping the same player id, colour and session entry. If the seat is currently connected from another tab, that old socket is told `SESSION_REPLACED` and closed. New arrivals mid-game with `wait: true` queue in `room.waiting`; legacy joins without it get `JOIN_AFTER_START`. Capacity (`ROOM_FULL`) counts seated plus waiting players against the selected game's `maxPlayers`.
+- **Room-state platform data.** `RoomManager` keeps per-seat `colors` (from the fixed 12-colour `SEAT_COLORS` palette), the `waiting` list, `session` (wins/gamesPlayed per seated player), `sessionGamesPlayed` and `revealEjected` in room state, never inside engine state. Game state stays owned by the pure engines: `winningPlayerIds` (optional) attributes team wins, and `playerView` receives the room's `revealEjected` flag as an optional pure argument. `recordSessionResult` runs exactly once when a game first transitions to `ended`.
+- **Play again and host controls.** `host:playAgain` is host-only and only valid once `status === 'ended'`; it optionally validates a `gameId`, clears the game/timer and returns the room to `lobby` with everyone (including promoted waiting players) keeping seats, names, colours and session. `host:removePlayer` removes only disconnected seats in the lobby, deleting their colour and session entry. `host:setRevealEjected` flips the spectator reveal setting and re-broadcasts live views when a game is running.
+- **Client feedback.** `src/client/feedback.ts` observes view transitions through pure snapshot builders (`signalPlayerFeedback`, `bluffPlayerFeedback`, `signalHostFeedback`, `bluffHostFeedback`) mounted with `useFeedback`. `FeedbackTracker` baselines on first observe, emits a cue once per transition (your turn, phase change, vote counted, round result, game won) and triggers haptics on your turn / elimination. Audio cues are short quiet oscillator envelopes synthesised with WebAudio and never touch game engines; mute is loaded lazily from `localStorage` (`party-platform:muted`) and suppresses both sound and vibration. CSS `@media (prefers-reduced-motion: reduce)` neutralises animations/transitions.
 - **Room lifecycle.** Hosts create a room on connect (`host:create`); selecting a game validates it against the registry; Start is rejected outside the game's player range. When the host socket drops (or the host asks for a new room, which reuses the same socket), the old room is deleted, its timer cleared, and every player receives `room:closed` with a reason and message. There is no database and no persistence.
-- **Dead phone cleanup.** The server pings sockets every 30 s and terminates unresponsive ones, marking their seat offline on the host roster. Offline seats stay reserved so the player can reconnect.
+- **Dead phone cleanup.** The server pings sockets every 30 s and terminates unresponsive ones, marking their seat offline on the host roster. Offline seats stay reserved so the player can reconnect; in the lobby the host can instead use the remove control next to a disconnected player so the seat no longer holds a place or colour.
 - **QR code.** Generated in the browser with `qrcode` from the join URL (`http://<lan-ip>:<port>/play?code=CODE`) the server advertises.
-- **Styling.** Hand-written CSS (no UI framework): dark theme, mobile-first phone layout with large tap targets and thumb-reachable buttons, responsive host layout. Motion respects `prefers-reduced-motion`.
+- **Styling.** Hand-written CSS (no UI framework): dark theme, mobile-first phone layout with large tap targets and thumb-reachable buttons, responsive host layout, fixed per-seat colour dots, and `.pick-row .tap-main { flex: 1; text-align: start }` so mixed Latin/Arabic name rows always start at the inline-start edge. Motion respects `prefers-reduced-motion` (animations and transitions are neutralised).
 - **Privacy/scope.** No accounts, payments, analytics, ads, trackers or external backends. Everything runs locally on Node.
 
 ### Testing
 
-`npm test` runs four layers:
+`npm test` runs 144 tests across 14 files:
 
-- **Engine tests** (`src/games/*/engine.test.ts`) — rules, role distributions, timers, privacy of views, plus the shared `harness.ts` invariants and the requirement that Bluff ships at least 60 questions.
-- **Room manager tests** (`src/server/room.test.ts`) — lobby flow, capacity, join-after-start, reconnect tokens, invalid/spoofed actions, timer dispatch, host-disconnect teardown, new-room flow.
+- **Engine and harness tests** (`src/games/*/engine.test.ts`, `src/games/harness.test.ts`) — rules, role distributions, timers, privacy of views, plus shared contract invariants and the requirement that Bluff ships at least 60 questions.
+- **New engine behaviour tests** (`src/games/signal-lost/reveal-and-waits.test.ts`, `src/games/bluff/voters.test.ts`) — ejected-spectator role hiding/reveal and the reveal option, Crew night waiting-on text (including localized output and no leak from secret picks), remaining-ballot counts in player and host views, winning-player attribution, and Bluff Reader reveal / ballot-progress views.
+- **Room manager tests** (`src/server/room.test.ts`, `src/server/room-session.test.ts`) — original lobby flow, capacity, join-after-start, reconnect tokens, invalid/spoofed actions, timer dispatch, teardown and new-room flow, plus seat colours, cross-game session scoring, Play again / switching games, removing disconnected seats, late-join waiting and promotion, and the live reveal-ejected toggle.
 - **Server integration tests** (`src/server/server.test.ts`) — real HTTP + WebSocket server with real clients playing Signal Lost and Bluff over the wire, reconnects, and disconnects.
+- **Client feedback and RTL tests** (`src/client/feedback.test.ts`, `src/client/tap-main.test.ts`) — feedback transition tracker, WebAudio cue synthesis and mute, haptics, reduced-motion handling, client feedback snapshots, and TypeScript-AST/CSS checks that no `.tap-main` carries `dir="auto"` and that `.tap-main` uses flex/start alignment.
 - **Localization tests** (`src/i18n/i18n.test.ts`, `src/locales/ar-content.test.ts`, `src/client/i18n-coverage.test.ts`, `src/server/i18n-room.test.ts`) — catalog key/placeholder parity, number formatting, the native Arabic Bluff bank, a TypeScript-AST scan that fails on any hardcoded user-facing string in client components, and mixed-language rooms with live locale switching in `RoomManager`.
