@@ -1,3 +1,4 @@
+import { t, type LocaleCode } from '../../i18n';
 import {
   HOST_ID,
   SYSTEM_ID,
@@ -86,10 +87,17 @@ function findPlayer(state: SignalLostState, id: string): SignalPlayer | undefine
   return state.players.find((p) => p.id === id);
 }
 
-function roleLabel(role: SignalRole): string {
-  if (role === 'compromised') return 'Compromised';
-  if (role === 'medic') return 'Medic';
-  return 'Crew';
+function roleLabel(role: SignalRole, locale: LocaleCode = 'en'): string {
+  if (role === 'compromised') return t(locale, 'role.compromised');
+  if (role === 'medic') return t(locale, 'role.medic');
+  return t(locale, 'role.crew');
+}
+
+function localizedDetail(state: SignalLostState, locale: LocaleCode): string | null {
+  if (!state.detail) return null;
+  if (state.winner === 'crew') return t(locale, 'signal.detail.crewWins');
+  if (state.winner === 'compromised') return t(locale, 'signal.detail.compromisedWins');
+  return state.detail;
 }
 
 /* ------------------------------------------------------------------ */
@@ -357,9 +365,9 @@ export function createSignalLost(players: GamePlayer[], rng: () => number): Sign
   };
 }
 
-export function signalIsOver(state: SignalLostState): GameOver | null {
+export function signalIsOver(state: SignalLostState, locale: LocaleCode = 'en'): GameOver | null {
   if (state.winner === null || !state.detail) return null;
-  return { winner: state.winner, detail: state.detail };
+  return { winner: state.winner, detail: localizedDetail(state, locale) ?? state.detail };
 }
 
 /* ------------------------------------------------------------------ */
@@ -430,7 +438,7 @@ export interface SignalPlayerView {
   detail: string | null;
 }
 
-function resultView(state: SignalLostState): SignalVoteResultView | null {
+function resultView(state: SignalLostState, locale: LocaleCode = 'en'): SignalVoteResultView | null {
   if (!state.lastVote) return null;
   const ejected = state.lastVote.ejectedId ? findPlayer(state, state.lastVote.ejectedId) : undefined;
   return {
@@ -438,15 +446,19 @@ function resultView(state: SignalLostState): SignalVoteResultView | null {
     ejectedName: ejected ? ejected.name : null,
     role: state.lastVote.role,
     tie: state.lastVote.tie,
-    tally: state.lastVote.tally.map((t) => ({
-      targetId: t.targetId,
-      targetName: findPlayer(state, t.targetId)?.name ?? 'Unknown',
-      count: t.count,
+    tally: state.lastVote.tally.map((tally) => ({
+      targetId: tally.targetId,
+      targetName: findPlayer(state, tally.targetId)?.name ?? t(locale, 'common.unknown'),
+      count: tally.count,
     })),
   };
 }
 
-export function signalPlayerView(state: SignalLostState, playerId: string): SignalPlayerView {
+export function signalPlayerView(
+  state: SignalLostState,
+  playerId: string,
+  locale: LocaleCode = 'en',
+): SignalPlayerView {
   const me = findPlayer(state, playerId);
   const cutOffId = state.day?.cutOffId ?? null;
   const spectator = me ? !me.alive : true;
@@ -517,16 +529,16 @@ export function signalPlayerView(state: SignalLostState, playerId: string): Sign
     round: state.round,
     you: me
       ? { id: me.id, name: me.name, role: me.role, alive: me.alive, cutOff: Boolean(me.alive && me.id === cutOffId) }
-      : { id: playerId, name: 'Unknown', role: 'crew', alive: false, cutOff: false },
+      : { id: playerId, name: t(locale, 'common.unknown'), role: 'crew', alive: false, cutOff: false },
     spectator,
     rolesRevealed,
     players,
     night,
     day,
     vote,
-    lastVote: state.phase === 'vote' ? null : resultView(state),
+    lastVote: state.phase === 'vote' ? null : resultView(state, locale),
     winner: state.winner,
-    detail: state.detail,
+    detail: localizedDetail(state, locale),
   };
 }
 
@@ -566,7 +578,7 @@ export interface SignalHostView {
   timings: { nightMs: number; dayMs: number; voteMs: number };
 }
 
-export function signalHostView(state: SignalLostState): SignalHostView {
+export function signalHostView(state: SignalLostState, locale: LocaleCode = 'en'): SignalHostView {
   const cutOffId = state.day?.cutOffId ?? null;
   const revealed = state.phase === 'over';
   const nameOf = (id: string | null): string | null =>
@@ -614,10 +626,10 @@ export function signalHostView(state: SignalLostState): SignalHostView {
     compromisedTotal: state.players.filter((p) => p.role === 'compromised').length,
     day,
     vote,
-    lastVote: state.phase === 'vote' ? null : resultView(state),
+    lastVote: state.phase === 'vote' ? null : resultView(state, locale),
     canSkip: state.started && state.phase === 'day',
     winner: state.winner,
-    detail: state.detail,
+    detail: localizedDetail(state, locale),
     timings: { nightMs: SIGNAL_NIGHT_MS, dayMs: SIGNAL_DAY_MS, voteMs: SIGNAL_VOTE_MS },
   };
 }

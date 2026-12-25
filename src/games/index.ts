@@ -1,3 +1,4 @@
+import { t, type LocaleCode, type MessageKey } from '../i18n';
 import type { GameDefinition, GameSummary } from './types';
 import { bluff } from './bluff';
 import { signalLost } from './signal-lost';
@@ -12,11 +13,11 @@ export function getGame(id: string): GameDefinition<any> | undefined {
   return games.find((game) => game.id === id);
 }
 
-export function gameSummaries(): GameSummary[] {
+export function gameSummaries(locale: LocaleCode = 'en'): GameSummary[] {
   return games.map((g) => ({
     id: g.id,
-    name: g.name,
-    description: g.description,
+    name: t(locale, `game.${g.id}.name` as MessageKey),
+    description: t(locale, `game.${g.id}.description` as MessageKey),
     minPlayers: g.minPlayers,
     maxPlayers: g.maxPlayers,
   }));

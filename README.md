@@ -7,6 +7,8 @@ Ships with two games:
 - **Signal Lost** — hidden roles, timed night / day / vote phases (5–10 players).
 - **Bluff** — make up convincing lies and spot the real answer (3–10 players).
 
+Every screen and both games are **English and Arabic** with full right-to-left mirroring, and each device picks its own language — one room can mix languages live (see [Languages & RTL](#languages--rtl)).
+
 Adding another game takes one folder plus one line in the registry (see [Adding a third game](#adding-a-third-game)).
 
 ---
@@ -32,6 +34,7 @@ npm run dev
 2. The host page shows a QR code, the 4-character room code and the join link.
 3. Players scan the QR code (or open `http://<lan-ip>:3000/play` and type the room code + a name).
 4. Pick a game in the lobby once enough players have joined, then press **Start game**.
+5. Each device can switch between **English** and **العربية** at any time from the gear button in its header (saved per device; the host and every phone can use different languages in the same room).
 
 Other scripts:
 
@@ -104,6 +107,81 @@ First player to reach **5000** points after a round wins. If several players cro
 
 ---
 
+## Languages & RTL
+
+The platform ships in **English** and **Arabic** (Modern Standard Arabic, فصحى). Language is **per client, not per room**: the host picks its own language, every phone picks its own, and each device can change it at any time from the gear button in the header. The choice is saved in `localStorage` (`party-platform:locale`) and one room can run Arabic, English and any other supported language at the same time.
+
+- **Server-side localization.** The server tracks a locale per connection (set at `host:create` / `player:join` and changeable at any time with `client:setLocale`). Every room snapshot, lobby, game view, error message, `room:closed` notice and toast is rendered in that peer's locale, and switching locale re-sends the current lobby / game view immediately so nothing is lost mid-round. Game content localizes per viewer too: Bluff draws from the locale's question bank (70 questions written natively in Arabic in `src/locales/ar-content.ts`; the English bank in `src/games/bluff/questions.ts` is untouched), and Signal Lost role text, win details and round outcomes come from the catalog. Secret roles stay role ids in views — the client localizes their labels.
+- **Direction comes from the locale.** The locale registry declares `dir` (`ltr` for `en`, `rtl` for `ar`) and the active locale sets `<html lang dir>`. A tiny pre-paint script in `src/client/index.html` applies the stored locale before first paint, so there is no LTR→RTL flash on reload. Unknown tags fall back to English and regional tags normalize (`ar-EG` → `ar`).
+- **True RTL mirroring, not just right-aligned text.** The stylesheet uses CSS logical properties throughout (`margin-inline-start/end`, `padding-inline`, `inset-inline-*`, `border-start/end`, `text-align: start/end`) and no physical `left`/`right` layout properties. Direction-implying icons (the next / advance arrow in `src/client/ui.tsx`) mirror automatically via `html[dir='rtl'] .dir-icon`. Player names and other mixed Arabic/Latin strings are wrapped in `<bdi>` or marked `dir="auto"` so lists never scramble; room codes, join links and inputs stay `dir="ltr"`. Multiple-choice options use Arabic letters `أ ب ج د …` in Arabic (`optionLetters` in the locale registry).
+- **Arabic typography.** `src/client/main.tsx` loads **IBM Plex Sans Arabic** (the Arabic subset from `@fontsource/ibm-plex-sans-arabic`) for Arabic; `html[lang='ar']` bumps the base size to 17px with line-height `1.6` and `letter-spacing: 0`. English keeps the system font stack.
+- **Numerals.** Every timer, score, vote count and interpolated number goes through the single formatter `formatNumber()` in `src/i18n/index.ts`. Arabic defaults to Western digits (`0123456789`); changing the `digits: 'arabic'` field on the `ar` registry entry switches all of them to `٠١٢٣٤٥٦٧٨٩` at once.
+- **No hardcoded UI copy.** Every user-facing string in the client goes through `t()`; the catalog is a flat `Record<MessageKey, string>` and `MessageKey` is derived from the English file, so a missing key in any other locale fails the type check.
+
+### Adding a language
+
+Adding a language is one new file plus one registry line — no component or server changes:
+
+1. Create `src/locales/<code>.ts` exporting the catalog typed as `Record<MessageKey, string>` (copy `en.ts` and translate the values). A missing or extra key fails `npm run typecheck` and the parity test.
+2. Add one entry to `LOCALES` in `src/i18n/index.ts`:
+
+```ts
+fr: {
+  id: 'fr',
+  name: 'French',
+  nativeName: 'Français',
+  dir: 'ltr',
+  digits: 'western',
+  messages: fr,
+  // optional: bluffQuestions, optionLetters
+},
+```
+
+Optional fields let a locale supply its own Bluff question bank and option letters (e.g. Greek `Α Β Γ Δ`). Everything else — the language picker, `<html lang dir>`, server messages, errors, game content — follows from the registry.
+
+### Localization guarantees (tests)
+
+- `src/i18n/i18n.test.ts` — every locale defines exactly the same keys with the same `{placeholders}` and no empty strings; registry metadata, `normalizeLocale`, `t()` interpolation, `formatNumber` (Western default + `digits: 'arabic'` switch), option letters, localized game summaries and engine views/outcomes.
+- `src/locales/ar-content.test.ts` — at least 60 (ships with 70) native, unique Arabic Bluff questions, index-aligned with the English bank; the English bank stays untouched.
+- `src/client/i18n-coverage.test.ts` — parses every `src/client/**/*.tsx` with the TypeScript compiler API and **fails if any user-facing string is hardcoded** (JSX text, user-facing attributes such as `placeholder` / `title` / `aria-label`, toast and error calls, rendered literals, ternaries and templates) instead of coming through `t()`.
+- `src/server/i18n-room.test.ts` — mixed-language `RoomManager` scenarios: localized lobby, per-peer Bluff and Signal Lost views, mid-round locale switches, localized validation errors and malformed frames, session replacement and room-closure notices in each peer's own language.
+
+### Side-by-side screenshots (English LTR vs Arabic RTL)
+
+Each image shows the same room and the same game state after switching the same client between English and Arabic at runtime. The mixed-language test rooms used Arabic and English names together, so `<bdi>` / `dir="auto"` name handling is visible too.
+
+**Host — lobby**
+
+![Host lobby: English LTR on the left, Arabic RTL on the right](docs/screenshots/host-lobby-side-by-side.png)
+
+**Host — Bluff, round 1 (making up a lie)**
+
+![Host Bluff round: English LTR on the left, Arabic RTL on the right](docs/screenshots/host-bluff-round-side-by-side.png)
+
+**Host — Bluff, vote (Arabic option letters أ ب ج د, mixed-language answers)**
+
+![Host Bluff vote: English LTR on the left, Arabic RTL on the right](docs/screenshots/host-bluff-vote-side-by-side.png)
+
+**Host — Bluff, reveal and scoreboard**
+
+![Host Bluff reveal: English LTR on the left, Arabic RTL on the right](docs/screenshots/host-bluff-reveal-side-by-side.png)
+
+**Host — Signal Lost, day (morning report)**
+
+![Host Signal Lost day: English LTR on the left, Arabic RTL on the right](docs/screenshots/host-signal-day-side-by-side.png)
+
+**Phone — Bluff, vote**
+
+![Phone Bluff vote: English LTR on the left, Arabic RTL on the right](docs/screenshots/player-bluff-vote-side-by-side.png)
+
+**Phone — Signal Lost, night (secret role and target picker)**
+
+![Phone Signal Lost night: English LTR on the left, Arabic RTL on the right](docs/screenshots/player-signal-night-side-by-side.png)
+
+More captures live in `docs/screenshots/` (individual single-language full-page shots for every state above, `host-signal-night-side-by-side.png`, `player-bluff-round-side-by-side.png`, `player-signal-day-side-by-side.png`, and `room-closed-ar.png` showing the server-pushed "room closed" notice in Arabic).
+
+---
+
 ## Adding a third game
 
 Games are plugins. The server and the client know nothing about Signal Lost or Bluff specifically; the server only imports the registry in `src/games/index.ts`, and the client renders each game's own board/controller components.
@@ -121,19 +199,21 @@ Add `src/games/my-game/` with:
 ```ts
 export interface GameDefinition<TState> {
   id: string;                 // url/registry-safe id, e.g. "my-game"
-  name: string;               // lobby title
-  description: string;        // lobby blurb
+  name: string;               // static English fallback metadata
+  description: string;        // static English fallback metadata
   minPlayers: number;
   maxPlayers: number;
 
   create(players: GamePlayer[], rng: () => number): TState;
   reduce(state: TState, action: GameAction, rng: () => number): TState;
-  playerView(state: TState, playerId: string): unknown;
-  hostView(state: TState): unknown;
-  isOver(state: TState): GameOver | null;
+  playerView(state: TState, playerId: string, locale?: LocaleCode): unknown;
+  hostView(state: TState, locale?: LocaleCode): unknown;
+  isOver(state: TState, locale?: LocaleCode): GameOver | null;
   phaseDeadline?(state: TState): number | null; // ms epoch, or null when untimed
 }
 ```
+
+The lobby shows a game's title and blurb from the catalog keys `game.<id>.name` and `game.<id>.description` (see `gameSummaries(locale)` in `src/games/index.ts`), so adding a game also means adding those two keys to every locale file. `playerView`, `hostView` and `isOver` receive the viewer's locale (default `'en'`); use `t(locale, 'some.key')` from `src/i18n` for any text in views and outcomes so phones and the host screen can be in different languages at once.
 
 Rules the platform relies on:
 
@@ -224,7 +304,7 @@ import { myGame } from './my-game';
 export const games: GameDefinition<any>[] = [signalLost, bluff, myGame];
 ```
 
-The lobby, game picker, player ranges, Start gating, timer scheduling and WebSocket plumbing pick it up automatically.
+The lobby, game picker, player ranges, Start gating, timer scheduling and WebSocket plumbing pick it up automatically. Add `game.my-game.name` and `game.my-game.description` to every catalog in `src/locales/` — the lobby and picker read titles and blurbs from there. If the game renders text, also accept the optional `locale` argument in its views and `isOver` and pass catalog keys through `t()`; the hardcoded-string test will otherwise flag any untranslated copy you add to the client.
 
 ### 4. Add UI for it
 
@@ -283,21 +363,27 @@ src/
     harness.ts            Shared contract test harness
     index.ts              Registry: the ONLY games import the server uses
     signal-lost/          Signal Lost engine, tests, plugin definition
-    bluff/                Bluff engine, 70 questions, tests, plugin definition
+    bluff/                Bluff engine, English 70-question bank, tests, plugin
+  i18n/index.ts           Locale registry, t(), formatNumber(), locale context + hook
+  locales/                One catalog per language (en.ts, ar.ts) + Arabic Bluff bank (ar-content.ts)
   shared/protocol.ts      Wire message types shared by server and client
   server/
     index.ts              HTTP + WebSocket server, static files, heartbeat
-    room.ts               RoomManager: rooms, seats, tokens, timers, dispatch
+    room.ts               RoomManager: rooms, seats, tokens, timers, per-peer locales
     static.ts             Static file serving for the built client
     lan.ts                LAN IP detection
   client/                 React 18 + Vite single-page app
-    HostApp.tsx, PlayerApp.tsx, host/, player/, ui.tsx, storage.ts, styles.css
+    HostApp.tsx, PlayerApp.tsx, ui.tsx (shared components + locale switcher), host/, player/
+    main.tsx, index.html  Entry, Arabic font import, pre-paint lang/dir script
+    styles.css            Logical-property layout, RTL rules, Arabic typography
+docs/screenshots/         Side-by-side English/Arabic RTL proof screenshots
 dist/client/              Built client (generated by npm run build)
 ```
 
 - **One server, two pages.** `GET /` serves the host page, `GET /play` the phone page, and `/ws` is the game WebSocket. The server binds `0.0.0.0` and serves the built React app from `dist/client`.
 - **Authoritative server.** All state lives in `RoomManager` (map of 4-character room codes → rooms). Actions arrive over `/ws` as `{ type: 'player:action' | 'host:action', action }`; the server derives the actor from the socket's seat (never from client-supplied ids), stamps `now`, calls the game's pure `reduce`, and broadcasts freshly filtered views. Invalid moves leave the state untouched and return an `error` message, which clients show as a toast.
-- **Per-player views only.** The server never sends the full game state; each phone gets `playerView(state, itsSeat)` and the host gets `hostView(state)`. Secret roles/answers exist only inside the engine state on the server.
+- **Per-player views only.** The server never sends the full game state; each phone gets `playerView(state, itsSeat, locale)` and the host gets `hostView(state, locale)`. Secret roles/answers exist only inside the engine state on the server.
+- **Per-peer locale.** Each WebSocket connection carries a locale (default `en`; `host:create` / `player:join` send the initial locale and `client:setLocale` changes it later). The server never stores translated text in game state: it renders lobby snapshots, game views, the game-over detail, errors and room notices in the receiving peer's locale and resyncs just that peer when its locale changes. Bluff stores question indices and draws the text from each viewer's locale bank, so every screen shows the same question number in its own language.
 - **Timers.** When a view is broadcast, `RoomManager` reads `phaseDeadline(state)`. If there is a deadline and the game isn't over, it sets a `setTimeout` for the remaining time (+15 ms cushion), fires `TIMEOUT` as the system actor, and reschedules if the engine hasn't reached the deadline yet. Changing state always clears and recomputes the timer.
 - **Reconnect tokens.** Joining returns a random seat token. Phones store `{ token, playerId, name }` in `localStorage` per room code and send it on reconnect. A valid token reclaims the same seat at any point (even mid-game); if the seat is currently connected from another tab, that old socket is told `SESSION_REPLACED` and closed. New players can't join once the game has started (`JOIN_AFTER_START`), and seats beyond the selected game's `maxPlayers` are rejected (`ROOM_FULL`).
 - **Room lifecycle.** Hosts create a room on connect (`host:create`); selecting a game validates it against the registry; Start is rejected outside the game's player range. When the host socket drops (or the host asks for a new room, which reuses the same socket), the old room is deleted, its timer cleared, and every player receives `room:closed` with a reason and message. There is no database and no persistence.
@@ -308,8 +394,9 @@ dist/client/              Built client (generated by npm run build)
 
 ### Testing
 
-`npm test` runs three layers:
+`npm test` runs four layers:
 
 - **Engine tests** (`src/games/*/engine.test.ts`) — rules, role distributions, timers, privacy of views, plus the shared `harness.ts` invariants and the requirement that Bluff ships at least 60 questions.
 - **Room manager tests** (`src/server/room.test.ts`) — lobby flow, capacity, join-after-start, reconnect tokens, invalid/spoofed actions, timer dispatch, host-disconnect teardown, new-room flow.
 - **Server integration tests** (`src/server/server.test.ts`) — real HTTP + WebSocket server with real clients playing Signal Lost and Bluff over the wire, reconnects, and disconnects.
+- **Localization tests** (`src/i18n/i18n.test.ts`, `src/locales/ar-content.test.ts`, `src/client/i18n-coverage.test.ts`, `src/server/i18n-room.test.ts`) — catalog key/placeholder parity, number formatting, the native Arabic Bluff bank, a TypeScript-AST scan that fails on any hardcoded user-facing string in client components, and mixed-language rooms with live locale switching in `RoomManager`.

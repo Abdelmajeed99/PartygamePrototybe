@@ -1,3 +1,4 @@
+import { LOCALE_CODES, localeBluffQuestions, t, type LocaleCode } from '../../i18n';
 import {
   HOST_ID,
   SYSTEM_ID,
@@ -71,16 +72,64 @@ export interface BluffState {
 /* Pure helpers                                                        */
 /* ------------------------------------------------------------------ */
 
+function currentQuestionIndex(state: BluffState): number {
+  return state.questionOrder[state.questionCursor]!;
+}
+
 function currentQuestion(state: BluffState): BluffQuestion {
-  return BLUFF_QUESTIONS[state.questionOrder[state.questionCursor]!]!;
+  return BLUFF_QUESTIONS[currentQuestionIndex(state)]!;
+}
+
+/** Localized content for the same question slot; English is the canonical fallback. */
+function localizedQuestionForIndex(index: number, locale: LocaleCode): BluffQuestion {
+  const english = BLUFF_QUESTIONS[index]!;
+  if (locale === 'en') return english;
+  return localeBluffQuestions(locale)?.[index] ?? english;
+}
+
+function localizedCurrentQuestion(state: BluffState, locale: LocaleCode): BluffQuestion {
+  return localizedQuestionForIndex(currentQuestionIndex(state), locale);
+}
+
+/** Every locale's real answer for this slot, so the truth is rejected as a fake in any language. */
+function answerVariantsForIndex(index: number): string[] {
+  const variants = new Set<string>([BLUFF_QUESTIONS[index]!.answer]);
+  for (const code of LOCALE_CODES) {
+    const localized = localeBluffQuestions(code)?.[index];
+    if (localized) variants.add(localized.answer);
+  }
+  return [...variants];
 }
 
 function nonReaders(state: BluffState): BluffPlayer[] {
   return state.players.filter((p) => p.id !== state.readerId);
 }
 
-function nameOf(players: BluffPlayer[], id: string): string {
-  return players.find((p) => p.id === id)?.name ?? 'Unknown';
+function nameOf(players: BluffPlayer[], id: string, locale: LocaleCode = 'en'): string {
+  return players.find((p) => p.id === id)?.name ?? t(locale, 'common.unknown');
+}
+
+function localizeRound(
+  round: BluffRoundResult,
+  state: BluffState,
+  locale: LocaleCode,
+): BluffRoundResult {
+  if (locale === 'en') return round;
+  const question = localizedCurrentQuestion(state, locale);
+  return {
+    ...round,
+    question: question.question,
+    truth: question.answer,
+    options: round.options.map((o) => (o.isTruth ? { ...o, text: question.answer } : o)),
+  };
+}
+
+function localizedDetail(state: BluffState, locale: LocaleCode): string | null {
+  if (!state.detail) return null;
+  if (!state.winnerId) return state.detail;
+  const winner = state.players.find((p) => p.id === state.winnerId);
+  if (!winner) return state.detail;
+  return t(locale, 'bluff.winDetail', { name: winner.name, score: winner.score });
 }
 
 /* ------------------------------------------------------------------ */
@@ -114,7 +163,9 @@ function submitFake(state: BluffState, action: GameAction, rng: () => number): B
 
   const question = currentQuestion(state);
   const normalized = normalizeText(text);
-  if (normalized === normalizeText(question.answer)) return state;
+  if (answerVariantsForIndex(currentQuestionIndex(state)).some((a) => normalizeText(a) === normalized)) {
+    return state;
+  }
   if (Object.values(state.answers).some((a) => normalizeText(a) === normalized)) return state;
 
   const answers = { ...state.answers, [actor.id]: text };
@@ -317,9 +368,9 @@ export function createBluff(players: GamePlayer[], rng: () => number): BluffStat
   };
 }
 
-export function bluffIsOver(state: BluffState): GameOver | null {
+export function bluffIsOver(state: BluffState, locale: LocaleCode = 'en'): GameOver | null {
   if (!state.winnerId || !state.detail) return null;
-  return { winner: state.winnerId, detail: state.detail };
+  return { winner: state.winnerId, detail: localizedDetail(state, locale) ?? state.detail };
 }
 
 /** Bluff is untimed: there are no deadlines, the host advances from reveal to the next round. */
@@ -363,12 +414,17 @@ export interface BluffPlayerView {
   detail: string | null;
 }
 
-export function bluffPlayerView(state: BluffState, playerId: string): BluffPlayerView {
+export function bluffPlayerView(
+  state: BluffState,
+  playerId: string,
+  locale: LocaleCode = 'en',
+): BluffPlayerView {
   const me = state.players.find((p) => p.id === playerId) ?? null;
   const isReader = Boolean(me && me.id === state.readerId);
   const answerers = nonReaders(state);
-  const question = state.started ? currentQuestion(state) : null;
-  const reveal = state.phase === 'reveal' || state.phase === 'over' ? state.lastRound : null;
+  const question = state.started ? localizedCurrentQuestion(state, locale) : null;
+  const rawReveal = state.phase === 'reveal' || state.phase === 'over' ? state.lastRound : null;
+  const reveal = rawReveal ? localizeRound(rawReveal, state, locale) : null;
   const canSeeTruth = isReader || reveal !== null;
 
   return {
@@ -378,7 +434,7 @@ export function bluffPlayerView(state: BluffState, playerId: string): BluffPlaye
     round: state.round,
     you: me ? { id: me.id, name: me.name, score: me.score, isReader } : null,
     readerId: state.readerId,
-    readerName: nameOf(state.players, state.readerId),
+    readerName: nameOf(state.players, state.readerId, locale),
     players: state.players.map((p) => ({ id: p.id, name: p.name, score: p.score })),
     question: question
       ? canSeeTruth
@@ -398,7 +454,7 @@ export function bluffPlayerView(state: BluffState, playerId: string): BluffPlaye
       state.phase === 'voting' && state.options
         ? state.options.map((o) => ({
             id: o.id,
-            text: o.text,
+            text: o.authorId === null && question ? question.answer : o.text,
             isOwnFake: o.authorId === playerId,
             selected: state.votes[playerId] === o.id,
           }))
@@ -408,8 +464,8 @@ export function bluffPlayerView(state: BluffState, playerId: string): BluffPlaye
     canVote: state.started && state.phase === 'voting' && Boolean(me) && !isReader,
     reveal,
     winnerId: state.winnerId,
-    winnerName: state.winnerId ? nameOf(state.players, state.winnerId) : null,
-    detail: state.detail,
+    winnerName: state.winnerId ? nameOf(state.players, state.winnerId, locale) : null,
+    detail: localizedDetail(state, locale),
   };
 }
 
@@ -442,10 +498,11 @@ export interface BluffHostView {
   detail: string | null;
 }
 
-export function bluffHostView(state: BluffState): BluffHostView {
-  const question = state.started ? currentQuestion(state) : null;
+export function bluffHostView(state: BluffState, locale: LocaleCode = 'en'): BluffHostView {
+  const question = state.started ? localizedCurrentQuestion(state, locale) : null;
   const answerers = nonReaders(state);
-  const reveal = state.phase === 'reveal' || state.phase === 'over' ? state.lastRound : null;
+  const rawReveal = state.phase === 'reveal' || state.phase === 'over' ? state.lastRound : null;
+  const reveal = rawReveal ? localizeRound(rawReveal, state, locale) : null;
   const submitted = answerers.filter((p) => state.answers[p.id] !== undefined);
   const voted = state.phase === 'voting' ? answerers.filter((p) => state.votes[p.id] !== undefined) : [];
 
@@ -455,7 +512,7 @@ export function bluffHostView(state: BluffState): BluffHostView {
     started: state.started,
     round: state.round,
     readerId: state.readerId,
-    readerName: nameOf(state.players, state.readerId),
+    readerName: nameOf(state.players, state.readerId, locale),
     players: state.players.map((p) => ({
       id: p.id,
       name: p.name,
@@ -473,13 +530,16 @@ export function bluffHostView(state: BluffState): BluffHostView {
     votedNames: voted.map((p) => p.name),
     options:
       state.phase === 'voting' && state.options
-        ? state.options.map((o) => ({ id: o.id, text: o.text }))
+        ? state.options.map((o) => ({
+            id: o.id,
+            text: o.authorId === null && question ? question.answer : o.text,
+          }))
         : null,
     reveal,
     canAdvance: state.started && state.phase === 'reveal',
     winnerId: state.winnerId,
-    winnerName: state.winnerId ? nameOf(state.players, state.winnerId) : null,
-    detail: state.detail,
+    winnerName: state.winnerId ? nameOf(state.players, state.winnerId, locale) : null,
+    detail: localizedDetail(state, locale),
   };
 }
 

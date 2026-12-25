@@ -22,12 +22,13 @@ export interface ClientGameAction {
 }
 
 export type ClientMessage =
-  | { type: 'host:create' }
+  | { type: 'host:create'; locale?: string }
   | { type: 'host:selectGame'; gameId: string }
   | { type: 'host:start' }
   | { type: 'host:action'; action: ClientGameAction }
-  | { type: 'player:join'; code: string; name?: string; token?: string }
-  | { type: 'player:action'; action: ClientGameAction };
+  | { type: 'player:join'; code: string; name?: string; token?: string; locale?: string }
+  | { type: 'player:action'; action: ClientGameAction }
+  | { type: 'client:setLocale'; locale: string };
 
 export type RoomClosedReason = 'host_disconnected' | 'host_started_new_room' | 'room_closed';
 

@@ -2,9 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import type { LobbyRoom, ServerMessage, ClientMessage } from '../shared/protocol';
 import type { GameOutcome } from '../games/types';
+import { useLocale } from '../i18n';
 import { BluffHostBoard } from './host/BluffHostBoard';
 import { SignalLostHostBoard } from './host/SignalLostHostBoard';
-import { HostClosedScreen, Toast, useToast } from './ui';
+import { ForwardIcon, HostClosedScreen, LocaleSwitcher, Toast, useToast } from './ui';
 
 type HostPhase = 'connecting' | 'lobby' | 'game' | 'closed';
 
@@ -16,6 +17,7 @@ interface HostGameState {
 }
 
 export function HostApp() {
+  const { locale, t } = useLocale();
   const [sessionSeq, setSessionSeq] = useState(0);
   const [phase, setPhase] = useState<HostPhase>('connecting');
   const [room, setRoom] = useState<LobbyRoom | null>(null);
@@ -25,7 +27,23 @@ export function HostApp() {
   const [gameState, setGameState] = useState<HostGameState | null>(null);
   const [closedMessage, setClosedMessage] = useState('');
   const wsRef = useRef<WebSocket | null>(null);
+  const localeRef = useRef(locale);
   const { toast, show: showToast, dismiss: dismissToast } = useToast();
+
+  // Live language switch: remember the choice for new sockets and tell the
+  // server while connected so it re-sends this host's localized room/view.
+  useEffect(() => {
+    localeRef.current = locale;
+    const ws = wsRef.current;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      try {
+        const message: ClientMessage = { type: 'client:setLocale', locale };
+        ws.send(JSON.stringify(message));
+      } catch {
+        // Socket closed between the state check and send; reconnect handles it.
+      }
+    }
+  }, [locale]);
 
   useEffect(() => {
     let cancelled = false;
@@ -45,7 +63,7 @@ export function HostApp() {
 
     ws.onopen = () => {
       if (cancelled) return;
-      const message: ClientMessage = { type: 'host:create' };
+      const message: ClientMessage = { type: 'host:create', locale: localeRef.current };
       ws.send(JSON.stringify(message));
     };
 
@@ -100,7 +118,6 @@ export function HostApp() {
     ws.onclose = () => {
       if (cancelled) return;
       setPhase((current) => (current === 'closed' ? current : 'closed'));
-      setClosedMessage((current) => current || 'Lost the connection to the game server, so the room closed.');
     };
     ws.onerror = () => {
       // onclose follows
@@ -123,21 +140,21 @@ export function HostApp() {
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify(message));
       } else {
-        showToast('Not connected to the server. Start a new room.');
+        showToast(t('host.notConnectedToast'));
       }
     },
-    [showToast],
+    [showToast, t],
   );
 
   const newRoom = useCallback(() => {
     const ws = wsRef.current;
     if (ws && ws.readyState === WebSocket.OPEN) {
       // Reuse the socket so players are told the host started a new room.
-      const message: ClientMessage = { type: 'host:create' };
+      const message: ClientMessage = { type: 'host:create', locale: localeRef.current };
       ws.send(JSON.stringify(message));
     } else {
       // Socket is gone (e.g. server restarted): open a fresh connection and room.
-      setSessionSeq((n) => n + 1);
+      setSessionSeq((seq) => seq + 1);
     }
   }, []);
 
@@ -146,8 +163,11 @@ export function HostApp() {
       <div className="center-screen">
         <div className="card center-card">
           <div className="spinner" />
-          <h1 style={{ fontSize: 24, fontWeight: 800 }}>Opening a party room…</h1>
-          <p className="muted">Talking to the local game server.</p>
+          <h1 style={{ fontSize: 24, fontWeight: 800 }}>{t('host.openingTitle')}</h1>
+          <p className="muted">{t('host.openingSub')}</p>
+          <div className="center-tools">
+            <LocaleSwitcher />
+          </div>
         </div>
       </div>
     );
@@ -157,9 +177,9 @@ export function HostApp() {
     return (
       <>
         <HostClosedScreen
-          title="Room closed"
-          message={closedMessage || 'The room is no longer available.'}
-          actionLabel="Create a new room"
+          title={t('host.roomClosedTitle')}
+          message={closedMessage || t('closed.connectionLost')}
+          actionLabel={t('host.createNewRoom')}
           onAction={newRoom}
         />
         <Toast toast={toast} onDismiss={dismissToast} />
@@ -206,16 +226,26 @@ export function HostApp() {
               🎉
             </div>
             <div>
-              <div className="brand-title">{selectedGame?.name ?? 'Party Platform'}</div>
-              <div className="brand-sub">
-                Room {code} · {lanUrl} · {connectedCount}/{roomNow.players.length} phones online
+              <div className="brand-title" dir="auto">
+                <bdi>{selectedGame?.name ?? t('app.title')}</bdi>
+              </div>
+              <div className="brand-sub" dir="auto">
+                <bdi>
+                  {t('host.roomSub', {
+                    code,
+                    lanUrl,
+                    connected: connectedCount,
+                    total: roomNow.players.length,
+                  })}
+                </bdi>
               </div>
             </div>
           </div>
           <div className="row">
+            <LocaleSwitcher compact />
             {gameState?.isOver ? (
               <button className="btn-primary btn-small" type="button" onClick={newRoom}>
-                Start a new room
+                {t('host.startNewRoom')}
               </button>
             ) : null}
           </div>
@@ -267,6 +297,7 @@ function HostLobby({
   onSelectGame: (gameId: string) => void;
   onStart: () => void;
 }) {
+  const { t, n } = useLocale();
   const [qr, setQr] = useState<string | null>(null);
   const [qrFailed, setQrFailed] = useState(false);
 
@@ -299,16 +330,24 @@ function HostLobby({
 
   let startHint: string;
   if (!selected) {
-    startHint = 'Pick a game above to enable Start.';
+    startHint = t('host.startHintPick');
   } else if (count < selected.minPlayers) {
-    const missing = selected.minPlayers - count;
-    startHint = `${selected.name} needs at least ${selected.minPlayers} players — ${missing} more to go.`;
+    startHint = t('host.startHintNeeds', {
+      game: selected.name,
+      min: selected.minPlayers,
+      missing: selected.minPlayers - count,
+    });
   } else if (count > selected.maxPlayers) {
-    startHint = `${selected.name} allows at most ${selected.maxPlayers} players (you have ${count}).`;
+    startHint = t('host.startHintTooMany', {
+      game: selected.name,
+      max: selected.maxPlayers,
+      count,
+    });
   } else {
-    startHint = `Ready: ${selected.name} starts with ${count} players.`;
+    startHint = t('host.startHintReady', { game: selected.name, count });
   }
   const canStart = Boolean(selected) && count >= selected!.minPlayers && count <= selected!.maxPlayers;
+  const hostLabel = lanUrl.replace(/^https?:\/\//, '');
 
   return (
     <div className="host-page">
@@ -318,76 +357,87 @@ function HostLobby({
             🎉
           </div>
           <div>
-            <div className="brand-title">Party Platform</div>
-            <div className="brand-sub">Two games, one host screen, everyone’s phone as a controller.</div>
+            <div className="brand-title">{t('app.title')}</div>
+            <div className="brand-sub">{t('app.tagline')}</div>
           </div>
         </div>
         <div className="row">
-          <span className="pill pill-accent">Room {code}</span>
-          <span className="pill pill-muted">Local Wi-Fi only</span>
+          <LocaleSwitcher compact />
+          <span className="pill pill-accent">{t('host.roomPill', { code })}</span>
+          <span className="pill pill-muted">{t('host.localWifiOnly')}</span>
         </div>
       </header>
 
       <div className="lobby-grid">
         <section className="card">
-          <div className="card-eyebrow">Scan to join</div>
-          <h2 className="card-title">Players join on their phones</h2>
+          <div className="card-eyebrow">{t('host.scanToJoin')}</div>
+          <h2 className="card-title">{t('host.joinOnPhones')}</h2>
           <div className="join-layout">
             <div className="qr-frame">
               {qr ? (
-                <img src={qr} alt={`QR code to join room ${code}`} />
+                <img src={qr} alt={t('host.qrAlt', { code })} />
               ) : (
                 <div className="qr-placeholder">
-                  {qrFailed ? 'Could not draw the QR code. Use the URL and room code.' : 'Drawing QR code…'}
+                  {qrFailed ? t('host.qrFailed') : t('host.qrDrawing')}
                 </div>
               )}
             </div>
             <div className="join-info">
               <div>
-                <div className="room-code-label">Room code</div>
-                <div className="room-code">{code}</div>
+                <div className="room-code-label">{t('host.roomCodeLabel')}</div>
+                <div className="room-code" dir="ltr">
+                  {code}
+                </div>
               </div>
               <div>
-                <div className="room-code-label">Host address (LAN)</div>
-                <div className="url-box">{lanUrl}</div>
+                <div className="room-code-label">{t('host.hostAddressLabel')}</div>
+                <div className="url-box" dir="ltr">
+                  {lanUrl}
+                </div>
               </div>
               <div>
-                <div className="room-code-label">Or open this link on the phone</div>
-                <div className="url-box">{joinUrl}</div>
+                <div className="room-code-label">{t('host.openLinkLabel')}</div>
+                <div className="url-box" dir="ltr">
+                  {joinUrl}
+                </div>
               </div>
             </div>
           </div>
           <p className="small muted" style={{ marginTop: 16, lineHeight: 1.55 }}>
-            No install, no accounts, no internet needed. Phones must be on the same Wi-Fi as this computer.
+            {t('host.noInstall')}
           </p>
         </section>
 
         <section className="card">
           <div className="row" style={{ justifyContent: 'space-between' }}>
             <div>
-              <div className="card-eyebrow">Lobby</div>
-              <h2 className="card-title">Players ({count})</h2>
+              <div className="card-eyebrow">{t('host.lobby')}</div>
+              <h2 className="card-title">{t('host.playersCount', { count })}</h2>
             </div>
             <span className="pill pill-muted">
-              {connected} online · up to {maxCapacity}
+              {t('host.onlineUpTo', { connected, max: maxCapacity })}
             </span>
           </div>
           {count === 0 ? (
             <div className="empty-lobby">
-              Waiting for the first player…
+              {t('host.waitingFirst')}
               <br />
-              <span className="small">Scan the QR code or enter code {code} at {lanUrl.replace(/^https?:\/\//, '')}/play</span>
+              <span className="small">
+                <bdi>{t('host.scanHint', { code, host: hostLabel })}</bdi>
+              </span>
             </div>
           ) : (
             <ul className="player-list">
               {room.players.map((player, index) => (
                 <li key={player.id} className={`player-chip${player.connected ? '' : ' offline'}`}>
-                  <span className="seat-num">{index + 1}</span>
-                  <span className="seat-name">{player.name}</span>
-                  {!player.connected ? <span className="tiny muted">offline</span> : null}
+                  <span className="seat-num">{n(index + 1)}</span>
+                  <span className="seat-name" dir="auto">
+                    <bdi>{player.name}</bdi>
+                  </span>
+                  {!player.connected ? <span className="tiny muted">{t('host.offline')}</span> : null}
                   <span
                     className={`online-dot${player.connected ? '' : ' offline'}`}
-                    title={player.connected ? 'online' : 'offline — can reconnect'}
+                    title={player.connected ? t('host.online') : t('host.offlineReconnect')}
                   />
                 </li>
               ))}
@@ -395,15 +445,15 @@ function HostLobby({
           )}
           {count > 0 && connected < count ? (
             <p className="small muted" style={{ marginTop: 12 }}>
-              Offline seats are kept — players reconnect automatically when their phone comes back.
+              {t('host.offlineKept')}
             </p>
           ) : null}
         </section>
       </div>
 
       <section className="card" style={{ marginTop: 22 }}>
-        <div className="card-eyebrow">Pick a game</div>
-        <h2 className="card-title">What are we playing?</h2>
+        <div className="card-eyebrow">{t('host.pickGame')}</div>
+        <h2 className="card-title">{t('host.whatPlaying')}</h2>
         <div className="game-grid">
           {room.games.map((game) => {
             const isSelected = room.selectedGameId === game.id;
@@ -418,14 +468,23 @@ function HostLobby({
                 onClick={() => onSelectGame(game.id)}
               >
                 <div className="row" style={{ justifyContent: 'space-between', width: '100%' }}>
-                  <h3>{game.name}</h3>
+                  <h3 dir="auto">
+                    <bdi>{game.name}</bdi>
+                  </h3>
                   <span className={`pill ${isSelected ? 'pill-accent' : 'pill-muted'}`}>
-                    {game.minPlayers}–{game.maxPlayers} players
+                    {t('host.playerRange', { min: game.minPlayers, max: game.maxPlayers })}
                   </span>
                 </div>
                 <p className="game-desc">{game.description}</p>
                 <span className={`pill ${enough ? 'pill-ok' : 'pill-warn'}`}>
-                  {enough ? `Enough players (${count})` : count < game.minPlayers ? `Needs ${game.minPlayers - count} more` : 'Too many players'}
+                  {enough
+                    ? t('host.enoughPlayers', { count })
+                    : count < game.minPlayers
+                      ? t(
+                          game.minPlayers - count === 1 ? 'host.needsMore_one' : 'host.needsMore_other',
+                          { count: game.minPlayers - count },
+                        )
+                      : t('host.tooManyPlayers')}
                 </span>
               </button>
             );
@@ -434,15 +493,13 @@ function HostLobby({
 
         <div className="start-row">
           <button className="btn-primary" type="button" disabled={!canStart} onClick={onStart}>
-            Start game ▶
+            {t('host.startGame')} <ForwardIcon />
           </button>
-          <span className="muted" style={{ fontSize: 15, fontWeight: 600 }}>
-            {startHint}
+          <span className="muted" style={{ fontSize: 15, fontWeight: 600 }} dir="auto">
+            <bdi>{startHint}</bdi>
           </span>
         </div>
-        <div className="lobby-foot">
-          Adding a game to the platform is one folder plus one line in the registry — the lobby picks it up automatically.
-        </div>
+        <div className="lobby-foot">{t('host.lobbyFoot')}</div>
       </section>
     </div>
   );

@@ -1,5 +1,6 @@
 import type { BluffHostView } from '../../games/bluff';
-import { optionLetter } from '../ui';
+import { useLocale } from '../../i18n';
+import { ForwardIcon, optionLetter } from '../ui';
 
 export function BluffHostBoard({
   view,
@@ -10,6 +11,7 @@ export function BluffHostBoard({
   offset: number;
   onAction: (type: string, payload?: Record<string, unknown>) => void;
 }) {
+  const { t, n, locale } = useLocale();
   const answerers = view.players.filter((p) => !p.isReader);
   const ranked = [...view.players].sort((a, b) => b.score - a.score);
   const gainById = new Map<string, number>(
@@ -25,22 +27,31 @@ export function BluffHostBoard({
           <>
             <div className="phase-head">
               <div>
-                <div className="card-eyebrow">Round {view.round} · Make up a lie</div>
-                <h1 className="phase-title">The question is…</h1>
+                <div className="card-eyebrow">
+                  {t('bluffHost.roundEyebrowAnswering', { round: view.round })}
+                </div>
+                <h1 className="phase-title">{t('bluffHost.questionIs')}</h1>
               </div>
-              <span className="pill pill-accent">Reader: {view.readerName}</span>
+              <span className="pill pill-accent" dir="auto">
+                <bdi>{t('bluffHost.readerPill', { name: view.readerName })}</bdi>
+              </span>
             </div>
-            <div className="question-card">“{view.question.question}”</div>
+            <div className="question-card" dir="auto">
+              <bdi>{t('bluffHost.quoted', { question: view.question.question })}</bdi>
+            </div>
             <p className="stage-lead">
-              Everyone except <strong>{view.readerName}</strong> is typing a fake answer on their
-              phone.
+              {t('bluffHost.answeringLeadBefore')}{' '}
+              <strong>
+                <bdi>{view.readerName}</bdi>
+              </strong>{' '}
+              {t('bluffHost.answeringLeadAfter')}
             </p>
             <div>
               <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
-                <span className="small muted strong">Lies submitted</span>
-                <span className="strong">
-                  {view.submittedCount} / {view.answererCount}
-                </span>
+                <span className="small muted strong">{t('bluffHost.liesSubmitted')}</span>
+                <bdi className="strong">
+                  {n(view.submittedCount)} / {n(view.answererCount)}
+                </bdi>
               </div>
               <div className="progress-track">
                 <div
@@ -55,17 +66,14 @@ export function BluffHostBoard({
               {answerers.map((p) => {
                 const done = view.submittedNames.includes(p.name);
                 return (
-                  <span key={p.id} className={`name-chip ${done ? 'done' : 'waiting'}`}>
+                  <span key={p.id} className={`name-chip ${done ? 'done' : 'waiting'}`} dir="auto">
                     {done ? '✓ ' : '… '}
-                    {p.name}
+                    <bdi>{p.name}</bdi>
                   </span>
                 );
               })}
             </div>
-            <p className="stage-note">
-              The Reader reads the question out loud. Don’t give away the real answer! When every
-              lie is in, the real answer joins the pile and voting begins on everyone’s phones.
-            </p>
+            <p className="stage-note">{t('bluffHost.answeringNote')}</p>
           </>
         )}
 
@@ -73,26 +81,34 @@ export function BluffHostBoard({
           <>
             <div className="phase-head">
               <div>
-                <div className="card-eyebrow">Round {view.round} · Vote</div>
-                <h1 className="phase-title">Which one is the truth?</h1>
+                <div className="card-eyebrow">
+                  {t('bluffHost.roundEyebrowVoting', { round: view.round })}
+                </div>
+                <h1 className="phase-title">{t('bluffHost.whichTruth')}</h1>
               </div>
-              <span className="pill pill-accent">Reader: {view.readerName}</span>
+              <span className="pill pill-accent" dir="auto">
+                <bdi>{t('bluffHost.readerPill', { name: view.readerName })}</bdi>
+              </span>
             </div>
-            <p className="stage-lead">“{view.question.question}”</p>
+            <p className="stage-lead" dir="auto">
+              <bdi>{t('bluffHost.quoted', { question: view.question.question })}</bdi>
+            </p>
             <div className="options-grid">
               {view.options.map((option, index) => (
                 <div key={option.id} className="option-card">
-                  <span className="option-letter">{optionLetter(index)}</span>
-                  <span className="option-text">{option.text}</span>
+                  <span className="option-letter">{optionLetter(index, locale)}</span>
+                  <span className="option-text" dir="auto">
+                    {option.text}
+                  </span>
                 </div>
               ))}
             </div>
             <div>
               <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
-                <span className="small muted strong">Ballots in</span>
-                <span className="strong">
-                  {view.votedCount} / {view.voterCount}
-                </span>
+                <span className="small muted strong">{t('bluffHost.ballotsIn')}</span>
+                <bdi className="strong">
+                  {n(view.votedCount)} / {n(view.voterCount)}
+                </bdi>
               </div>
               <div className="progress-track">
                 <div
@@ -107,17 +123,14 @@ export function BluffHostBoard({
               {answerers.map((p) => {
                 const done = view.votedNames.includes(p.name);
                 return (
-                  <span key={p.id} className={`name-chip ${done ? 'done' : 'waiting'}`}>
+                  <span key={p.id} className={`name-chip ${done ? 'done' : 'waiting'}`} dir="auto">
                     {done ? '✓ ' : '… '}
-                    {p.name}
+                    <bdi>{p.name}</bdi>
                   </span>
                 );
               })}
             </div>
-            <p className="stage-note">
-              Read the options aloud. Everyone except the Reader votes on their phone — and nobody
-              may vote for their own lie. Voters can change their pick until the last ballot is in.
-            </p>
+            <p className="stage-note">{t('bluffHost.votingNote')}</p>
           </>
         )}
 
@@ -126,36 +139,54 @@ export function BluffHostBoard({
             <div className="phase-head">
               <div>
                 <div className="card-eyebrow">
-                  {view.phase === 'over' ? 'Game over' : `Round ${view.round} · Reveal`}
+                  {view.phase === 'over'
+                    ? t('bluffHost.gameOver')
+                    : t('bluffHost.roundReveal', { round: view.round })}
                 </div>
-                <h1 className="phase-title">
-                  {view.phase === 'over' ? `🏆 ${view.winnerName} wins!` : 'The truth comes out'}
+                <h1 className="phase-title" dir="auto">
+                  {view.phase === 'over' ? (
+                    <bdi>{t('bluffHost.winnerTitle', { name: view.winnerName ?? t('common.unknown') })}</bdi>
+                  ) : (
+                    t('bluffHost.truthComesOut')
+                  )}
                 </h1>
               </div>
-              {view.phase === 'over' ? <span className="pill pill-ok">First to 5000</span> : null}
+              {view.phase === 'over' ? (
+                <span className="pill pill-ok">{t('bluffHost.firstTo', { target: 5000 })}</span>
+              ) : null}
             </div>
 
             {view.phase === 'over' ? (
               <div className="banner banner-ok">
-                {view.detail}
-                <small>Start a new room from the top of the screen to play again.</small>
+                <bdi>{view.detail}</bdi>
+                <small>{t('bluffHost.playAgainNote')}</small>
               </div>
             ) : null}
 
-            <p className="stage-lead">“{reveal.question}”</p>
+            <p className="stage-lead" dir="auto">
+              <bdi>{t('bluffHost.quoted', { question: reveal.question })}</bdi>
+            </p>
             <div className="options-grid">
               {reveal.options.map((option, index) => (
                 <div key={option.id} className={`option-card${option.isTruth ? ' truth' : ''}`}>
-                  <span className="option-letter">{optionLetter(index)}</span>
-                  <span className="option-text">{option.text}</span>
+                  <span className="option-letter">{optionLetter(index, locale)}</span>
+                  <span className="option-text" dir="auto">
+                    {option.text}
+                  </span>
                   <span className="option-meta">
-                    <span className="meta-strong">
-                      {option.isTruth ? '✓ The truth' : `Lie by ${option.authorName ?? 'Unknown'}`}
+                    <span className="meta-strong" dir="auto">
+                      {option.isTruth
+                        ? t('bluffHost.truthTag')
+                        : t('bluffHost.lieBy', {
+                            name: option.authorName ?? t('common.unknown'),
+                          })}
                     </span>
-                    <span>
+                    <span dir="auto">
                       {option.voterNames.length > 0
-                        ? `Voted by ${option.voterNames.join(', ')}`
-                        : 'Nobody voted for this'}
+                        ? t('bluffHost.votedBy', {
+                            names: option.voterNames.join(t('common.listSeparator')),
+                          })
+                        : t('bluffHost.nobodyVoted')}
                     </span>
                   </span>
                 </div>
@@ -164,19 +195,25 @@ export function BluffHostBoard({
 
             <div className="name-chips">
               {reveal.readerBonus ? (
-                <span className="pill pill-accent">
-                  Nobody found the truth — Reader {view.readerName} gets +500
+                <span className="pill pill-accent" dir="auto">
+                  {t('bluffHost.readerBonusPill', { name: view.readerName, points: 500 })}
                 </span>
               ) : (
-                <span className="pill pill-ok">
-                  Found the truth (+500 each): {reveal.truthVoterNames.join(', ')}
+                <span className="pill pill-ok" dir="auto">
+                  {t('bluffHost.foundTruthPill', {
+                    names: reveal.truthVoterNames.join(t('common.listSeparator')),
+                    points: 500,
+                  })}
                 </span>
               )}
               {reveal.options
                 .filter((o) => !o.isTruth && o.voterIds.length > 0)
                 .map((o) => (
-                  <span key={o.id} className="pill pill-warn">
-                    {o.authorName}: +{o.voterIds.length * 1000}
+                  <span key={o.id} className="pill pill-warn" dir="auto">
+                    {t('bluffHost.fakeVotesPill', {
+                      name: o.authorName ?? t('common.unknown'),
+                      points: o.voterIds.length * 1000,
+                    })}
                   </span>
                 ))}
             </div>
@@ -184,7 +221,10 @@ export function BluffHostBoard({
             {view.phase === 'reveal' && view.canAdvance ? (
               <div className="action-dock" style={{ marginTop: 'auto' }}>
                 <button type="button" className="btn-big" onClick={() => onAction('NEXT_ROUND')}>
-                  Next round: {nextReaderName(view)} reads ▶
+                  {t('bluffHost.nextRound', {
+                    name: nextReaderName(view, t('bluffHost.nextPlayer')),
+                  })}{' '}
+                  <ForwardIcon />
                 </button>
               </div>
             ) : null}
@@ -194,8 +234,8 @@ export function BluffHostBoard({
 
       <aside className="host-side">
         <div className="card side-card">
-          <div className="card-eyebrow">Scoreboard</div>
-          <h2 className="card-title">First to 5000 wins</h2>
+          <div className="card-eyebrow">{t('bluffHost.scoreboard')}</div>
+          <h2 className="card-title">{t('bluffHost.firstToWins', { target: 5000 })}</h2>
           <div className="scoreboard" style={{ marginTop: 14 }}>
             {ranked.map((p, index) => {
               const gain = gainById.get(p.id) ?? 0;
@@ -204,23 +244,31 @@ export function BluffHostBoard({
                   key={p.id}
                   className={`score-row${p.score === leaderScore && p.score > 0 ? ' leader' : ''}`}
                 >
-                  <span className="score-rank">{index + 1}</span>
+                  <span className="score-rank">{n(index + 1)}</span>
                   <span className="score-name">
-                    {p.name}{' '}
+                    <bdi>{p.name}</bdi>{' '}
                     {p.isReader ? (
-                      <span className="tag tag-cut" style={{ marginLeft: 4 }}>
-                        Reader
+                      <span className="tag tag-cut" style={{ marginInlineStart: 4 }}>
+                        {t('bluffHost.readerTag')}
                       </span>
                     ) : null}
                   </span>
                   {view.phase === 'answering' && !p.isReader ? (
-                    <span className="tiny muted">{p.submitted ? '✓ lied' : 'thinking…'}</span>
+                    <span className="tiny muted">
+                      {p.submitted ? t('bluffHost.statusLied') : t('bluffHost.statusThinking')}
+                    </span>
                   ) : null}
                   {view.phase === 'voting' && !p.isReader ? (
-                    <span className="tiny muted">{p.voted ? '✓ voted' : 'thinking…'}</span>
+                    <span className="tiny muted">
+                      {p.voted ? t('bluffHost.statusVoted') : t('bluffHost.statusThinking')}
+                    </span>
                   ) : null}
-                  {gain > 0 ? <span className="score-gain">+{gain}</span> : null}
-                  <span className="score-value">{p.score}</span>
+                  {gain > 0 ? (
+                    <span className="score-gain" dir="ltr">
+                      +{n(gain)}
+                    </span>
+                  ) : null}
+                  <span className="score-value">{n(p.score)}</span>
                 </div>
               );
             })}
@@ -228,23 +276,27 @@ export function BluffHostBoard({
         </div>
 
         <div className="card side-card">
-          <div className="card-eyebrow">Scoring</div>
+          <div className="card-eyebrow">{t('bluffHost.scoring')}</div>
           <div className="stack-sm" style={{ marginTop: 10 }}>
             <p className="small muted">
-              <strong style={{ color: 'var(--text)' }}>+1000</strong> for every player who votes for
-              your fake answer.
+              <strong style={{ color: 'var(--text)' }} dir="ltr">
+                +{n(1000)}
+              </strong>{' '}
+              {t('bluffHost.scoreFakeRule')}
             </p>
             <p className="small muted">
-              <strong style={{ color: 'var(--text)' }}>+500</strong> for finding the real answer.
+              <strong style={{ color: 'var(--text)' }} dir="ltr">
+                +{n(500)}
+              </strong>{' '}
+              {t('bluffHost.scoreTruthRule')}
             </p>
             <p className="small muted">
-              <strong style={{ color: 'var(--text)' }}>+500</strong> to the Reader when nobody finds
-              the truth.
+              <strong style={{ color: 'var(--text)' }} dir="ltr">
+                +{n(500)}
+              </strong>{' '}
+              {t('bluffHost.scoreReaderRule')}
             </p>
-            <p className="small muted">
-              You can’t vote for your own lie. The Reader rotates every round and doesn’t vote. The
-              game ends the moment someone reaches 5000 after a round.
-            </p>
+            <p className="small muted">{t('bluffHost.scoringNote')}</p>
           </div>
         </div>
       </aside>
@@ -252,8 +304,8 @@ export function BluffHostBoard({
   );
 }
 
-function nextReaderName(view: BluffHostView): string {
+function nextReaderName(view: BluffHostView, fallback: string): string {
   const index = view.players.findIndex((p) => p.id === view.readerId);
-  if (index < 0) return 'next player';
+  if (index < 0) return fallback;
   return view.players[(index + 1) % view.players.length]!.name;
 }

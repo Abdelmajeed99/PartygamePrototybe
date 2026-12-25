@@ -21,6 +21,8 @@ export interface GamePlayer {
   name: string;
 }
 
+import type { LocaleCode } from '../i18n';
+
 export interface GameAction {
   /** Player id for player intents, HOST_ID for host intents, SYSTEM_ID for engine lifecycle. */
   playerId: string;
@@ -49,11 +51,11 @@ export interface GameDefinition<State = any> {
   /** Pure transition. Must return the same state reference for any invalid action. */
   reduce(state: State, action: GameAction, rng: () => number): State;
   /** Private view for one player. Must never contain another player's secret information. */
-  playerView(state: State, playerId: string): unknown;
+  playerView(state: State, playerId: string, locale?: LocaleCode): unknown;
   /** Shared screen view. Must never contain hidden information. */
-  hostView(state: State): unknown;
+  hostView(state: State, locale?: LocaleCode): unknown;
   /** Pure. Returns null until the game has a winner. */
-  isOver(state: State): GameOver | null;
+  isOver(state: State, locale?: LocaleCode): GameOver | null;
   /** Absolute ms timestamp at which the current phase times out, or null when untimed. */
   phaseDeadline?(state: State): number | null;
 }

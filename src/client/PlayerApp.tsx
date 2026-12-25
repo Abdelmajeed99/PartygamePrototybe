@@ -3,9 +3,10 @@ import type { ClientMessage, LobbyRoom, ServerMessage } from '../shared/protocol
 import type { GameOutcome } from '../games/types';
 import type { SignalPlayerView } from '../games/signal-lost';
 import type { BluffPlayerView } from '../games/bluff';
+import { useLocale, type MessageKey } from '../i18n';
 import { SignalPlayerScreen } from './player/SignalPlayerScreen';
 import { BluffPlayerScreen } from './player/BluffPlayerScreen';
-import { Toast, useToast } from './ui';
+import { ForwardIcon, LocaleSwitcher, Toast, useToast } from './ui';
 import {
   clearSeat,
   loadLastCode,
@@ -40,8 +41,11 @@ interface GameState {
 }
 
 interface ClosedInfo {
-  title: string;
+  titleKey: MessageKey;
+  /** Server-localized message; empty means "use the generic unavailable text". */
   message: string;
+  /** Append the "that wasn't you?" guidance after the server message. */
+  appendSuffix: boolean;
   canRejoin: boolean;
 }
 
@@ -53,6 +57,7 @@ function normalizeCode(input: string): string {
 }
 
 export function PlayerApp() {
+  const { locale, t } = useLocale();
   const [phase, setPhase] = useState<Phase>('form');
   const [codeInput, setCodeInput] = useState('');
   const [nameInput, setNameInput] = useState(() => loadLastName());
@@ -64,7 +69,23 @@ export function PlayerApp() {
   const [game, setGame] = useState<GameState | null>(null);
   const [closed, setClosed] = useState<ClosedInfo | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
+  const localeRef = useRef(locale);
   const { toast, show: showToast, dismiss: dismissToast } = useToast();
+
+  // Live language switch: keep the latest locale for joins and tell the server
+  // while connected so it re-sends this player's localized room/view.
+  useEffect(() => {
+    localeRef.current = locale;
+    const ws = wsRef.current;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      try {
+        const message: ClientMessage = { type: 'client:setLocale', locale };
+        ws.send(JSON.stringify(message));
+      } catch {
+        // Socket closed between the state check and send; reconnect handles it.
+      }
+    }
+  }, [locale]);
 
   // Decide the first screen once: a saved seat for the URL's room code (or the
   // last room this phone joined) gets silently restored; otherwise show the form.
@@ -126,8 +147,14 @@ export function PlayerApp() {
       if (cancelled) return;
       setOnline(true);
       const join: ClientMessage = token
-        ? { type: 'player:join', code: roomCode, name: gate.name, token }
-        : { type: 'player:join', code: roomCode, name: gate.name };
+        ? {
+            type: 'player:join',
+            code: roomCode,
+            name: gate.name,
+            token,
+            locale: localeRef.current,
+          }
+        : { type: 'player:join', code: roomCode, name: gate.name, locale: localeRef.current };
       ws.send(JSON.stringify(join));
     };
 
@@ -177,11 +204,12 @@ export function PlayerApp() {
           stop = true;
           clearSeat(roomCode);
           setClosed({
-            title:
+            titleKey:
               message.reason === 'host_started_new_room'
-                ? 'The host started a new room'
-                : 'Room closed',
+                ? 'player.hostStartedNewTitle'
+                : 'player.roomClosedTitle',
             message: message.message,
+            appendSuffix: false,
             canRejoin: false,
           });
           setGame(null);
@@ -203,8 +231,9 @@ export function PlayerApp() {
           } else if (message.code === 'SESSION_REPLACED') {
             stop = true;
             setClosed({
-              title: 'This seat opened somewhere else',
-              message: `${message.message} If that wasn’t you, or you want this tab to be your controller, take the seat back below.`,
+              titleKey: 'player.seatTakenTitle',
+              message: message.message,
+              appendSuffix: true,
               canRejoin: true,
             });
             setPhase('closed');
@@ -248,10 +277,10 @@ export function PlayerApp() {
         const message: ClientMessage = { type: 'player:action', action: { type, payload } };
         ws.send(JSON.stringify(message));
       } else {
-        showToast('Reconnecting… try that again in a moment.');
+        showToast(t('player.reconnectTryAgain'));
       }
     },
-    [showToast],
+    [showToast, t],
   );
 
   const backToForm = useCallback(() => {
@@ -274,18 +303,18 @@ export function PlayerApp() {
   const submitJoin = useCallback(() => {
     const code = normalizeCode(codeInput);
     if (code.length !== 4) {
-      setFormError('Enter the 4-character room code shown on the host screen.');
+      setFormError(t('player.errorCodeLength'));
       return;
     }
     const cleanedName = nameInput.trim().replace(/\s+/g, ' ');
     const saved = loadSeat(code);
     if (!saved) {
       if (cleanedName.length === 0) {
-        setFormError('Enter a name so the table knows who you are.');
+        setFormError(t('player.errorNameRequired'));
         return;
       }
       if (cleanedName.length > 16) {
-        setFormError('Names can be at most 16 characters.');
+        setFormError(t('player.errorNameTooLong'));
         return;
       }
     }
@@ -305,7 +334,7 @@ export function PlayerApp() {
         ? { code, token: saved.token, name: saved.name || cleanedName, attempt: 0 }
         : { code, token: null, name: cleanedName, attempt: 0 },
     );
-  }, [codeInput, nameInput]);
+  }, [codeInput, nameInput, t]);
 
   const rejoinHere = useCallback(() => {
     if (!seat) {
@@ -344,41 +373,55 @@ export function PlayerApp() {
       <div className="center-screen">
         <div className="card center-card">
           <div className="spinner" />
-          <h1 style={{ fontSize: 24, fontWeight: 800 }}>
-            {gate?.code ? `Joining room ${gate.code}…` : 'Connecting…'}
+          <h1 style={{ fontSize: 24, fontWeight: 800 }} dir="auto">
+            <bdi>
+              {gate?.code ? t('player.joiningRoom', { code: gate.code }) : t('player.connecting')}
+            </bdi>
           </h1>
           <p className="muted small" style={{ lineHeight: 1.5 }}>
-            {online
-              ? 'Talking to the game server.'
-              : 'Can’t reach the game server yet — still trying. Check that you’re on the same Wi-Fi as the host.'}
+            {online ? t('player.connectingSub') : t('player.connectingError')}
           </p>
           <button type="button" className="btn-secondary btn-small" onClick={backToForm}>
-            Cancel
+            {t('player.cancel')}
           </button>
+          <div className="center-tools">
+            <LocaleSwitcher />
+          </div>
         </div>
       </div>
     );
   }
 
   if (phase === 'closed') {
-    const info = closed ?? {
-      title: 'Room closed',
-      message: 'The room is no longer available.',
+    const info: ClosedInfo = closed ?? {
+      titleKey: 'player.roomClosedTitle',
+      message: '',
+      appendSuffix: false,
       canRejoin: false,
     };
+    const closedMessage = info.message || t('player.roomUnavailable');
     return (
       <div className="center-screen">
         <div className="card center-card">
-          <div style={{ fontSize: 40 }} aria-hidden>
-            📡
+          <div className="closed-top">
+            <span style={{ fontSize: 40 }} aria-hidden>
+              📡
+            </span>
+            <LocaleSwitcher />
           </div>
-          <h1 style={{ fontSize: 24, fontWeight: 850 }}>{info.title}</h1>
-          <p className="muted" style={{ lineHeight: 1.5 }}>
-            {info.message}
+          <h1 style={{ fontSize: 24, fontWeight: 850 }}>{t(info.titleKey)}</h1>
+          <p className="muted" style={{ lineHeight: 1.5 }} dir="auto">
+            <bdi>{closedMessage}</bdi>
+            {info.appendSuffix ? (
+              <>
+                {' '}
+                <bdi>{t('player.sessionReplacedSuffix')}</bdi>
+              </>
+            ) : null}
           </p>
           {info.canRejoin ? (
             <button type="button" className="btn-primary" onClick={rejoinHere}>
-              Take my seat back
+              {t('player.takeSeatBack')}
             </button>
           ) : null}
           <button
@@ -386,9 +429,9 @@ export function PlayerApp() {
             className={info.canRejoin ? 'btn-secondary' : 'btn-primary'}
             onClick={backToForm}
           >
-            {info.canRejoin ? 'Enter a different room' : 'Join another room'}
+            {info.canRejoin ? t('player.enterDifferentRoom') : t('player.joinAnotherRoom')}
           </button>
-          <p className="tiny muted">Rooms are in memory only — when the host closes the page, the room ends.</p>
+          <p className="tiny muted">{t('player.closedFooter')}</p>
         </div>
       </div>
     );
@@ -403,17 +446,18 @@ export function PlayerApp() {
     <div className="player-page">
       <header className="player-top">
         <div className="player-top-brand">
-          <span aria-hidden>🎉</span> Party Platform
+          <span aria-hidden>🎉</span> {t('app.title')}
         </div>
         <div className="row" style={{ gap: 6 }}>
-          {seat ? <span className="pill pill-muted">Room {seat.code}</span> : null}
-          {!online ? <span className="pill pill-warn">Reconnecting…</span> : null}
+          <LocaleSwitcher compact />
+          {seat ? <span className="pill pill-muted">{t('player.roomPill', { code: seat.code })}</span> : null}
+          {!online ? <span className="pill pill-warn">{t('player.reconnecting')}</span> : null}
         </div>
       </header>
 
       {!online ? (
         <div className="reconnect-bar" role="status">
-          Connection lost — reconnecting you to your seat…
+          {t('player.reconnectBar')}
         </div>
       ) : null}
 
@@ -439,7 +483,7 @@ export function PlayerApp() {
         ) : (
           <div className="player-card">
             <div className="spinner" />
-            <p className="center-text small muted">Getting the game ready…</p>
+            <p className="center-text small muted">{t('player.gettingReady')}</p>
           </div>
         )}
       </main>
@@ -468,16 +512,20 @@ function JoinForm({
   onNameChange: (value: string) => void;
   onSubmit: () => void;
 }) {
+  const { t } = useLocale();
   return (
     <div className="center-screen">
       <div className="card center-card">
+        <div className="join-top">
+          <LocaleSwitcher />
+        </div>
         <div className="center-text">
           <div style={{ fontSize: 42 }} aria-hidden>
             🎉
           </div>
-          <h1 style={{ fontSize: 28, fontWeight: 850, marginTop: 4 }}>Join the party</h1>
+          <h1 style={{ fontSize: 28, fontWeight: 850, marginTop: 4 }}>{t('player.joinTitle')}</h1>
           <p className="muted small" style={{ marginTop: 6, lineHeight: 1.5 }}>
-            Enter the room code shown on the host screen.
+            {t('player.joinSubtitle')}
           </p>
         </div>
         <form
@@ -488,7 +536,7 @@ function JoinForm({
           }}
         >
           <div className="field">
-            <label htmlFor="room-code">Room code</label>
+            <label htmlFor="room-code">{t('player.roomCodeLabel')}</label>
             <input
               id="room-code"
               className="input code-input"
@@ -499,12 +547,13 @@ function JoinForm({
               autoCorrect="off"
               autoComplete="off"
               spellCheck={false}
-              placeholder="ABCD"
+              placeholder={t('player.codePlaceholder')}
               enterKeyHint="next"
+              dir="ltr"
             />
           </div>
           <div className="field">
-            <label htmlFor="player-name">Your name</label>
+            <label htmlFor="player-name">{t('player.nameLabel')}</label>
             <input
               id="player-name"
               className="input"
@@ -513,22 +562,22 @@ function JoinForm({
               maxLength={16}
               autoComplete="given-name"
               autoCapitalize="words"
-              placeholder="e.g. Sam"
+              placeholder={t('player.namePlaceholder')}
               enterKeyHint="go"
+              dir="auto"
             />
           </div>
           {error ? (
-            <div className="error-box" role="alert">
-              {error}
+            <div className="error-box" role="alert" dir="auto">
+              <bdi>{error}</bdi>
             </div>
           ) : null}
           <button className="btn-big" type="submit">
-            Join room ▶
+            {t('player.joinButton')} <ForwardIcon />
           </button>
         </form>
         <p className="tiny muted center-text" style={{ lineHeight: 1.5 }}>
-          No install, no account. Your phone just needs to be on the same Wi-Fi as the host. Already
-          had a seat? Entering the same code brings it right back.
+          {t('player.joinFootnote')}
         </p>
       </div>
     </div>
@@ -540,59 +589,62 @@ function JoinForm({
 /* ------------------------------------------------------------------ */
 
 function LobbyWait({ room, youId, name }: { room: LobbyRoom; youId: string; name: string }) {
+  const { t } = useLocale();
   const selected = room.games.find((g) => g.id === room.selectedGameId) ?? null;
   const count = room.players.length;
+  const missing = selected ? selected.minPlayers - count : 0;
   return (
     <div className="stack">
       <div className="role-card crew">
-        <div className="role-kicker">You’re in{name ? `, ${name}` : ''}</div>
-        <div className="role-name">Waiting for the host…</div>
-        <p>
-          Keep this page open. When the host starts the game, this phone becomes your secret
-          controller.
-        </p>
+        <div className="role-kicker" dir="auto">
+          <bdi>{name ? t('lobby.youreInNamed', { name }) : t('lobby.youreIn')}</bdi>
+        </div>
+        <div className="role-name">{t('lobby.waitingHost')}</div>
+        <p>{t('lobby.keepOpen')}</p>
       </div>
 
       <div className="player-card">
-        <div className="section-label">In the lobby ({count})</div>
+        <div className="section-label">{t('lobby.inLobby', { count })}</div>
         <div className="tap-list">
           {room.players.map((p) => (
             <div key={p.id} className={`pick-row${p.connected ? '' : ' dead'}`}>
               <span className="tap-main">
-                {p.name}
-                {p.id === youId ? ' (you)' : ''}
+                <bdi>{p.name}</bdi>
+                {p.id === youId ? t('common.youSuffix') : ''}
               </span>
-              <span className="tap-side">{p.connected ? 'ready' : 'offline'}</span>
+              <span className="tap-side">{p.connected ? t('lobby.ready') : t('lobby.offline')}</span>
             </div>
           ))}
         </div>
       </div>
 
       <div className="player-card">
-        <div className="section-label">Up next</div>
+        <div className="section-label">{t('lobby.upNext')}</div>
         {selected ? (
           <>
-            <h2>{selected.name}</h2>
+            <h2 dir="auto">
+              <bdi>{selected.name}</bdi>
+            </h2>
             <p className="small muted" style={{ marginTop: 6, lineHeight: 1.5 }}>
               {selected.description}
             </p>
             <div className="row" style={{ marginTop: 10 }}>
               <span className="pill pill-accent">
-                {selected.minPlayers}–{selected.maxPlayers} players
+                {t('lobby.range', { min: selected.minPlayers, max: selected.maxPlayers })}
               </span>
               {count < selected.minPlayers ? (
                 <span className="pill pill-warn">
-                  Needs {selected.minPlayers - count} more player{selected.minPlayers - count === 1 ? '' : 's'}
+                  {t(missing === 1 ? 'lobby.needsMore_one' : 'lobby.needsMore_other', { count: missing })}
                 </span>
               ) : count > selected.maxPlayers ? (
-                <span className="pill pill-danger">Too many players for this game</span>
+                <span className="pill pill-danger">{t('lobby.tooMany')}</span>
               ) : (
-                <span className="pill pill-ok">Enough players</span>
+                <span className="pill pill-ok">{t('lobby.enough')}</span>
               )}
             </div>
           </>
         ) : (
-          <p className="small muted">The host hasn’t picked a game yet. Chat while you wait!</p>
+          <p className="small muted">{t('lobby.noGameYet')}</p>
         )}
       </div>
     </div>

@@ -8,6 +8,7 @@ import {
   type GameSummary,
 } from '../games/types';
 import { mulberry32 } from '../games/util';
+import { normalizeLocale, t, type LocaleCode, type MessageKey, type TranslationParams } from '../i18n';
 import type {
   ClientGameAction,
   ClientMessage,
@@ -94,19 +95,35 @@ function send(peer: Peer, message: ServerMessage): void {
   }
 }
 
-function sendError(peer: Peer, code: string, message: string): void {
-  send(peer, { type: 'error', code, message });
+function gameNameKey(gameId: string): MessageKey {
+  return `game.${gameId}.name` as MessageKey;
+}
+
+function gameNameFor(game: { id: string }, locale: LocaleCode): string {
+  return t(locale, gameNameKey(game.id));
+}
+
+function closedMessageKey(reason: RoomClosedReason): MessageKey {
+  if (reason === 'host_disconnected') return 'closed.hostDisconnected';
+  if (reason === 'host_started_new_room') return 'closed.hostStartedNewRoom';
+  return 'closed.roomUnavailable';
 }
 
 /**
  * Owns every in-memory room. No database, no persistence: when the host
  * disconnects the room is gone. The manager never imports a specific game;
  * it only talks to GameDefinition through the registry.
+ *
+ * Localization is per connection/peer, never per room: one room can mix
+ * Arabic and English clients at the same time. Each peer's locale is learned
+ * from host:create / player:join / client:setLocale and used for every
+ * lobby snapshot, game view, error and room-closed message sent to that peer.
  */
 export class RoomManager {
   readonly rooms = new Map<string, Room>();
   private readonly hostRooms = new Map<Peer, Room>();
   private readonly playerRooms = new Map<Peer, { room: Room; playerId: string }>();
+  private readonly peerLocales = new Map<Peer, LocaleCode>();
   private readonly lanUrl: string;
   private readonly now: () => number;
   private readonly games: GameSummary[] = gameSummaries();
@@ -117,19 +134,50 @@ export class RoomManager {
   }
 
   /* ------------------------------------------------------------------ */
+  /* Locale bookkeeping                                                  */
+  /* ------------------------------------------------------------------ */
+
+  private localeOf(peer: Peer): LocaleCode {
+    return this.peerLocales.get(peer) ?? 'en';
+  }
+
+  /** Updates the peer's locale when the message carries one; returns the active locale. */
+  private applyLocale(peer: Peer, rawLocale: unknown): LocaleCode {
+    if (rawLocale === undefined) return this.localeOf(peer);
+    const normalized = normalizeLocale(rawLocale);
+    this.peerLocales.set(peer, normalized);
+    return normalized;
+  }
+
+  private sendError(
+    peer: Peer,
+    code: string,
+    key: MessageKey,
+    params?: TranslationParams,
+  ): void {
+    send(peer, { type: 'error', code, message: t(this.localeOf(peer), key, params) });
+  }
+
+  /** Called by the transport when a frame is not valid JSON. */
+  onMalformedMessage(peer: Peer): void {
+    this.sendError(peer, 'BAD_MESSAGE', 'error.malformedMessage');
+  }
+
+  /* ------------------------------------------------------------------ */
   /* Socket-facing entry points                                          */
   /* ------------------------------------------------------------------ */
 
   handleMessage(peer: Peer, raw: unknown): void {
     if (!isRecord(raw) || typeof raw.type !== 'string') {
-      sendError(peer, 'BAD_MESSAGE', 'Malformed request.');
+      this.sendError(peer, 'BAD_MESSAGE', 'error.badRequest');
       return;
     }
     const message = raw as unknown as ClientMessage;
     switch (message.type) {
       case 'host:create':
+        this.applyLocale(peer, message.locale);
         if (this.playerRooms.has(peer)) {
-          sendError(peer, 'BAD_MESSAGE', 'This connection already joined as a player.');
+          this.sendError(peer, 'BAD_MESSAGE', 'error.alreadyPlayer');
           return;
         }
         this.createRoom(peer);
@@ -144,41 +192,48 @@ export class RoomManager {
         this.withHostRoom(peer, (room) => {
           const action = parseGameAction(message.action);
           if (!action) {
-            sendError(peer, 'BAD_MESSAGE', 'Malformed action.');
+            this.sendError(peer, 'BAD_MESSAGE', 'error.malformedAction');
             return;
           }
           this.applyGameAction(room, peer, HOST_ID, action.type, action.payload ?? {});
         });
         return;
       case 'player:join':
+        this.applyLocale(peer, message.locale);
         this.playerJoin(peer, message);
         return;
       case 'player:action': {
         const membership = this.playerRooms.get(peer);
         if (!membership || membership.room.closed) {
-          sendError(peer, 'NOT_IN_ROOM', 'Join a room before sending moves.');
+          this.sendError(peer, 'NOT_IN_ROOM', 'error.notInRoomPlayer');
           return;
         }
         const action = parseGameAction(message.action);
         if (!action) {
-          sendError(peer, 'BAD_MESSAGE', 'Malformed action.');
+          this.sendError(peer, 'BAD_MESSAGE', 'error.malformedAction');
           return;
         }
         this.applyGameAction(membership.room, peer, membership.playerId, action.type, action.payload ?? {});
         return;
       }
+      case 'client:setLocale':
+        this.peerLocales.set(peer, normalizeLocale(message.locale));
+        this.resyncPeer(peer);
+        return;
       default:
-        sendError(peer, 'BAD_MESSAGE', 'Unknown request type.');
+        this.sendError(peer, 'BAD_MESSAGE', 'error.unknownRequest');
     }
   }
 
   onDisconnect(peer: Peer): void {
     const hostRoom = this.hostRooms.get(peer);
     if (hostRoom) {
-      this.closeRoom(hostRoom, 'host_disconnected', 'The host disconnected, so the room closed.', false);
+      this.closeRoom(hostRoom, 'host_disconnected', false);
+      this.peerLocales.delete(peer);
       return;
     }
     this.detachPlayerPeer(peer);
+    this.peerLocales.delete(peer);
   }
 
   /** Tears down every room and timer (used by tests and graceful shutdown). */
@@ -191,6 +246,26 @@ export class RoomManager {
     this.rooms.clear();
     this.hostRooms.clear();
     this.playerRooms.clear();
+    this.peerLocales.clear();
+  }
+
+  /** Re-sends the peer's current lobby/game snapshot in its newly chosen locale. */
+  private resyncPeer(peer: Peer): void {
+    const hostRoom = this.hostRooms.get(peer);
+    if (hostRoom && !hostRoom.closed) {
+      send(peer, { type: 'room:update', room: this.lobbyRoom(hostRoom, this.localeOf(peer)) });
+      if (hostRoom.status !== 'lobby' && hostRoom.game && hostRoom.state !== null) {
+        this.sendHostGameView(hostRoom, peer);
+      }
+      return;
+    }
+    const membership = this.playerRooms.get(peer);
+    if (!membership || membership.room.closed) return;
+    const room = membership.room;
+    send(peer, { type: 'room:update', room: this.lobbyRoom(room, this.localeOf(peer)) });
+    if (room.status !== 'lobby' && room.game && room.state !== null) {
+      this.sendPlayerGameView(room, peer, membership.playerId);
+    }
   }
 
   /* ------------------------------------------------------------------ */
@@ -200,7 +275,7 @@ export class RoomManager {
   private withHostRoom(peer: Peer, fn: (room: Room) => void): void {
     const room = this.hostRooms.get(peer);
     if (!room || room.closed) {
-      sendError(peer, 'NOT_IN_ROOM', 'Host a room first.');
+      this.sendError(peer, 'NOT_IN_ROOM', 'error.notInRoomHost');
       return;
     }
     fn(room);
@@ -209,7 +284,7 @@ export class RoomManager {
   private createRoom(peer: Peer): void {
     const previous = this.hostRooms.get(peer);
     if (previous) {
-      this.closeRoom(previous, 'host_started_new_room', 'The host started a new room.', false);
+      this.closeRoom(previous, 'host_started_new_room', false);
     }
 
     const code = this.generateRoomCode();
@@ -233,7 +308,7 @@ export class RoomManager {
       code,
       lanUrl: this.lanUrl,
       joinUrl: `${this.lanUrl}/play?code=${code}`,
-      room: this.lobbyRoom(room),
+      room: this.lobbyRoom(room, this.localeOf(peer)),
     });
   }
 
@@ -251,16 +326,16 @@ export class RoomManager {
 
   private selectGame(room: Room, hostPeer: Peer, gameId: unknown): void {
     if (room.status !== 'lobby') {
-      sendError(hostPeer, 'ALREADY_STARTED', 'The game has already started.');
+      this.sendError(hostPeer, 'ALREADY_STARTED', 'error.alreadyStarted');
       return;
     }
     if (typeof gameId !== 'string') {
-      sendError(hostPeer, 'UNKNOWN_GAME', 'Pick a game from the list.');
+      this.sendError(hostPeer, 'UNKNOWN_GAME', 'error.pickGame');
       return;
     }
     const game = getGame(gameId);
     if (!game) {
-      sendError(hostPeer, 'UNKNOWN_GAME', 'That game is not registered.');
+      this.sendError(hostPeer, 'UNKNOWN_GAME', 'error.unknownGame');
       return;
     }
     room.selectedGameId = game.id;
@@ -269,25 +344,26 @@ export class RoomManager {
 
   private startGame(room: Room, hostPeer: Peer): void {
     if (room.status !== 'lobby') {
-      sendError(hostPeer, 'ALREADY_STARTED', 'The game has already started.');
+      this.sendError(hostPeer, 'ALREADY_STARTED', 'error.alreadyStarted');
       return;
     }
     if (!room.selectedGameId) {
-      sendError(hostPeer, 'NO_GAME_SELECTED', 'Pick a game before starting.');
+      this.sendError(hostPeer, 'NO_GAME_SELECTED', 'error.noGameSelected');
       return;
     }
     const game = getGame(room.selectedGameId);
     if (!game) {
-      sendError(hostPeer, 'UNKNOWN_GAME', 'That game is not registered.');
+      this.sendError(hostPeer, 'UNKNOWN_GAME', 'error.unknownGame');
       return;
     }
     const count = room.players.length;
     if (count < game.minPlayers || count > game.maxPlayers) {
-      sendError(
-        hostPeer,
-        'INVALID_PLAYER_COUNT',
-        `${game.name} needs ${game.minPlayers}\u2013${game.maxPlayers} players (you have ${count}).`,
-      );
+      this.sendError(hostPeer, 'INVALID_PLAYER_COUNT', 'error.invalidPlayerCount', {
+        game: gameNameFor(game, this.localeOf(hostPeer)),
+        min: game.minPlayers,
+        max: game.maxPlayers,
+        count,
+      });
       return;
     }
 
@@ -313,17 +389,17 @@ export class RoomManager {
     message: Extract<ClientMessage, { type: 'player:join' }>,
   ): void {
     if (this.hostRooms.has(peer)) {
-      sendError(peer, 'BAD_MESSAGE', 'Host connections cannot join as players.');
+      this.sendError(peer, 'BAD_MESSAGE', 'error.hostCannotJoin');
       return;
     }
     const code = normalizeRoomCode(message.code);
     const room = code ? this.rooms.get(code) : undefined;
     if (!room) {
-      sendError(
-        peer,
-        'ROOM_NOT_FOUND',
-        code ? `No room with code ${code}. Check the code on the host screen.` : 'Enter the room code.',
-      );
+      if (code) {
+        this.sendError(peer, 'ROOM_NOT_FOUND', 'error.roomNotFoundCode', { code });
+      } else {
+        this.sendError(peer, 'ROOM_NOT_FOUND', 'error.roomCodeRequired');
+      }
       return;
     }
 
@@ -337,28 +413,31 @@ export class RoomManager {
     }
 
     if (room.status !== 'lobby') {
-      sendError(peer, 'JOIN_AFTER_START', 'That game is already in progress, so you can\u2019t join as a new player.');
+      this.sendError(peer, 'JOIN_AFTER_START', 'error.joinAfterStart');
       return;
     }
 
     const name = sanitizeName(message.name);
     if (name.length === 0) {
-      sendError(peer, 'INVALID_NAME', 'Enter a name to join.');
+      this.sendError(peer, 'INVALID_NAME', 'error.nameRequired');
       return;
     }
     if (name.length > NAME_MAX) {
-      sendError(peer, 'INVALID_NAME', `Names can be at most ${NAME_MAX} characters.`);
+      this.sendError(peer, 'INVALID_NAME', 'error.nameTooLong', { max: NAME_MAX });
       return;
     }
 
     const capacity = this.capacity(room);
     if (room.players.length >= capacity) {
       const selected = room.selectedGameId ? getGame(room.selectedGameId) : undefined;
-      sendError(
-        peer,
-        'ROOM_FULL',
-        selected ? `This room is full: ${selected.name} allows at most ${capacity} players.` : 'This room is full.',
-      );
+      if (selected) {
+        this.sendError(peer, 'ROOM_FULL', 'error.roomFullGame', {
+          game: gameNameFor(selected, this.localeOf(peer)),
+          capacity,
+        });
+      } else {
+        this.sendError(peer, 'ROOM_FULL', 'error.roomFull');
+      }
       return;
     }
 
@@ -377,7 +456,7 @@ export class RoomManager {
       playerId: player.id,
       token: player.token,
       code: room.code,
-      room: this.lobbyRoom(room),
+      room: this.lobbyRoom(room, this.localeOf(peer)),
     });
     this.broadcastLobby(room);
   }
@@ -393,12 +472,17 @@ export class RoomManager {
     if (oldPeer && oldPeer !== peer) {
       const oldMembership = this.playerRooms.get(oldPeer);
       if (oldMembership && oldMembership.playerId === player.id) this.playerRooms.delete(oldPeer);
-      send(oldPeer, { type: 'error', code: 'SESSION_REPLACED', message: 'This seat reconnected from another tab.' });
+      send(oldPeer, {
+        type: 'error',
+        code: 'SESSION_REPLACED',
+        message: t(this.localeOf(oldPeer), 'error.sessionReplaced'),
+      });
       try {
         oldPeer.close(4001, 'session_replaced');
       } catch {
         // ignore
       }
+      this.peerLocales.delete(oldPeer);
     }
 
     player.peer = peer;
@@ -409,7 +493,7 @@ export class RoomManager {
       playerId: player.id,
       token: player.token,
       code: room.code,
-      room: this.lobbyRoom(room),
+      room: this.lobbyRoom(room, this.localeOf(peer)),
     });
 
     if (room.status === 'lobby') {
@@ -419,15 +503,7 @@ export class RoomManager {
 
     // Mid-game or game over: send this seat its own filtered view immediately.
     if (room.game && room.state !== null) {
-      const over = room.game.isOver(room.state);
-      const deadline = room.game.phaseDeadline?.(room.state) ?? null;
-      send(peer, {
-        type: 'game:view',
-        view: room.game.playerView(room.state, player.id),
-        deadline,
-        serverNow: this.now(),
-        isOver: over,
-      });
+      this.sendPlayerGameView(room, peer, player.id);
     }
     this.sendLobbyToHost(room);
   }
@@ -463,11 +539,11 @@ export class RoomManager {
   ): void {
     if (room.closed) return;
     if (!room.game || room.state === null || room.status === 'lobby') {
-      sendError(sender, 'INVALID_ACTION', 'No game is running yet.');
+      this.sendError(sender, 'INVALID_ACTION', 'error.noGameRunning');
       return;
     }
     if (room.status === 'ended') {
-      sendError(sender, 'INVALID_ACTION', 'The game is already over.');
+      this.sendError(sender, 'INVALID_ACTION', 'error.gameAlreadyOver');
       return;
     }
     const now = this.now();
@@ -481,15 +557,43 @@ export class RoomManager {
     } catch (error) {
       // Engines are pure and validated; an exception is a bug, not a client error path.
       console.error(`[room ${room.code}] reduce failed for ${type}:`, error);
-      sendError(sender, 'INVALID_ACTION', 'That move could not be applied.');
+      this.sendError(sender, 'INVALID_ACTION', 'error.moveNotApplied');
       return;
     }
     if (next === room.state) {
-      sendError(sender, 'INVALID_ACTION', 'That move isn\u2019t allowed right now.');
+      this.sendError(sender, 'INVALID_ACTION', 'error.moveNotAllowed');
       return;
     }
     room.state = next;
     this.broadcastGame(room);
+  }
+
+  private sendHostGameView(room: Room, peer: Peer): void {
+    const game = room.game;
+    const state = room.state;
+    if (!game || state === null) return;
+    const locale = this.localeOf(peer);
+    send(peer, {
+      type: 'game:hostView',
+      view: game.hostView(state, locale),
+      deadline: game.phaseDeadline?.(state) ?? null,
+      serverNow: this.now(),
+      isOver: game.isOver(state, locale),
+    });
+  }
+
+  private sendPlayerGameView(room: Room, peer: Peer, playerId: string): void {
+    const game = room.game;
+    const state = room.state;
+    if (!game || state === null) return;
+    const locale = this.localeOf(peer);
+    send(peer, {
+      type: 'game:view',
+      view: game.playerView(state, playerId, locale),
+      deadline: game.phaseDeadline?.(state) ?? null,
+      serverNow: this.now(),
+      isOver: game.isOver(state, locale),
+    });
   }
 
   private broadcastGame(room: Room): void {
@@ -501,21 +605,23 @@ export class RoomManager {
     const deadline = game.phaseDeadline?.(state) ?? null;
     const serverNow = this.now();
 
+    const hostLocale = this.localeOf(room.hostPeer);
     send(room.hostPeer, {
       type: 'game:hostView',
-      view: game.hostView(state),
+      view: game.hostView(state, hostLocale),
       deadline,
       serverNow,
-      isOver: over,
+      isOver: game.isOver(state, hostLocale),
     });
     for (const player of room.players) {
       if (!player.peer) continue;
+      const locale = this.localeOf(player.peer);
       send(player.peer, {
         type: 'game:view',
-        view: game.playerView(state, player.id),
+        view: game.playerView(state, player.id, locale),
         deadline,
         serverNow,
-        isOver: over,
+        isOver: game.isOver(state, locale),
       });
     }
     this.scheduleTimer(room, deadline);
@@ -555,28 +661,32 @@ export class RoomManager {
   /* Lobby snapshots and room teardown                                   */
   /* ------------------------------------------------------------------ */
 
-  private lobbyRoom(room: Room): LobbyRoom {
+  private lobbyRoom(room: Room, locale: LocaleCode): LobbyRoom {
     return {
       code: room.code,
       status: room.status,
       selectedGameId: room.selectedGameId,
       players: room.players.map<LobbyPlayer>((p) => ({ id: p.id, name: p.name, connected: p.connected })),
-      games: this.games,
+      games: gameSummaries(locale),
     };
   }
 
   private broadcastLobby(room: Room): void {
     if (room.closed) return;
-    const snapshot = this.lobbyRoom(room);
-    send(room.hostPeer, { type: 'room:update', room: snapshot });
+    send(room.hostPeer, { type: 'room:update', room: this.lobbyRoom(room, this.localeOf(room.hostPeer)) });
     for (const player of room.players) {
-      if (player.peer) send(player.peer, { type: 'room:update', room: snapshot });
+      if (player.peer) {
+        send(player.peer, {
+          type: 'room:update',
+          room: this.lobbyRoom(room, this.localeOf(player.peer)),
+        });
+      }
     }
   }
 
   private sendLobbyToHost(room: Room): void {
     if (room.closed) return;
-    send(room.hostPeer, { type: 'room:update', room: this.lobbyRoom(room) });
+    send(room.hostPeer, { type: 'room:update', room: this.lobbyRoom(room, this.localeOf(room.hostPeer)) });
   }
 
   private capacity(room: Room): number {
@@ -585,7 +695,7 @@ export class RoomManager {
     return this.games.reduce((max, g) => Math.max(max, g.maxPlayers), 0);
   }
 
-  private closeRoom(room: Room, reason: RoomClosedReason, message: string, notifyHost: boolean): void {
+  private closeRoom(room: Room, reason: RoomClosedReason, notifyHost: boolean): void {
     if (room.closed) return;
     room.closed = true;
     if (room.timer) clearTimeout(room.timer);
@@ -593,6 +703,7 @@ export class RoomManager {
     this.rooms.delete(room.code);
     if (this.hostRooms.get(room.hostPeer) === room) this.hostRooms.delete(room.hostPeer);
 
+    const messageKey = closedMessageKey(reason);
     for (const player of room.players) {
       const peer = player.peer;
       player.peer = null;
@@ -600,13 +711,21 @@ export class RoomManager {
       if (!peer) continue;
       const membership = this.playerRooms.get(peer);
       if (membership && membership.room === room) this.playerRooms.delete(peer);
-      send(peer, { type: 'room:closed', reason, message });
+      const locale = this.localeOf(peer);
+      send(peer, { type: 'room:closed', reason, message: t(locale, messageKey) });
+      this.peerLocales.delete(peer);
       try {
         peer.close(4000, reason);
       } catch {
         // ignore
       }
     }
-    if (notifyHost) send(room.hostPeer, { type: 'room:closed', reason, message });
+    if (notifyHost) {
+      send(room.hostPeer, {
+        type: 'room:closed',
+        reason,
+        message: t(this.localeOf(room.hostPeer), messageKey),
+      });
+    }
   }
 }

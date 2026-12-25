@@ -1,5 +1,6 @@
 import type { SignalHostView, SignalRole } from '../../games/signal-lost';
-import { Countdown } from '../ui';
+import { useLocale, type Translate } from '../../i18n';
+import { Countdown, ForwardIcon } from '../ui';
 
 interface HostBoardProps<TView> {
   view: TView;
@@ -12,10 +13,10 @@ function roleTagClass(role: SignalRole): string {
   return `tag tag-role-${role}`;
 }
 
-function roleName(role: SignalRole): string {
-  if (role === 'compromised') return 'Compromised';
-  if (role === 'medic') return 'Medic';
-  return 'Crew';
+function roleName(role: SignalRole, t: Translate): string {
+  if (role === 'compromised') return t('role.compromised');
+  if (role === 'medic') return t('role.medic');
+  return t('role.crew');
 }
 
 export function SignalLostHostBoard({
@@ -24,9 +25,10 @@ export function SignalLostHostBoard({
   offset,
   onAction,
 }: HostBoardProps<SignalHostView>) {
+  const { t, n } = useLocale();
   const alive = view.players.filter((p) => p.alive);
   const nameOf = (id: string | null): string =>
-    id ? (view.players.find((p) => p.id === id)?.name ?? 'Unknown') : 'Unknown';
+    id ? (view.players.find((p) => p.id === id)?.name ?? t('common.unknown')) : t('common.unknown');
 
   return (
     <div className="host-game">
@@ -39,39 +41,35 @@ export function SignalLostHostBoard({
           <>
             <div className="phase-head">
               <div>
-                <div className="card-eyebrow">Round {view.round} · Day</div>
-                <h1 className="phase-title">Morning report</h1>
+                <div className="card-eyebrow">{t('signalHost.roundDay', { round: view.round })}</div>
+                <h1 className="phase-title">{t('signalHost.morningReport')}</h1>
               </div>
               <Countdown deadline={deadline} offset={offset} />
             </div>
 
             {view.day.scattered ? (
               <div className="banner banner-warn">
-                The Compromised couldn’t agree on a target — nobody was cut off last night.
-                <small>The night was scattered. Everyone is still in the game.</small>
+                <bdi>{t('signalHost.scatteredBanner')}</bdi>
+                <small>{t('signalHost.scatteredSmall')}</small>
               </div>
             ) : view.day.blocked ? (
-              <div className="banner banner-ok">
-                Someone tried to cut off <strong>{nameOf(view.day.attemptedCutId)}</strong> — but the
-                Medic blocked it!
-                <small>Nobody was cut off. Everyone can vote today.</small>
+              <div className="banner banner-ok" dir="auto">
+                {t('signalHost.blockedBanner', { name: nameOf(view.day.attemptedCutId) })}
+                <small>{t('signalHost.blockedSmall')}</small>
               </div>
             ) : view.day.cutOffName ? (
-              <div className="banner banner-danger">
-                <strong>{view.day.cutOffName}</strong> was cut off last night.
-                <small>They are still in the game, but they can’t vote today.</small>
+              <div className="banner banner-danger" dir="auto">
+                {t('signalHost.cutOffBanner', { name: view.day.cutOffName })}
+                <small>{t('signalHost.cutOffSmall')}</small>
               </div>
             ) : (
               <div className="banner banner-neutral">
-                A quiet night — nobody was cut off.
-                <small>Everyone can vote today.</small>
+                {t('signalHost.quietBanner')}
+                <small>{t('signalHost.quietSmall')}</small>
               </div>
             )}
 
-            <p className="stage-note">
-              Talk it through out loud. When the table is ready, skip straight to the vote — or let
-              the timer run out and voting starts automatically.
-            </p>
+            <p className="stage-note">{t('signalHost.dayNote')}</p>
 
             <div className="action-dock" style={{ marginTop: 'auto' }}>
               <button
@@ -80,7 +78,7 @@ export function SignalLostHostBoard({
                 disabled={!view.canSkip}
                 onClick={() => onAction('SKIP_DAY')}
               >
-                Call the vote now ▶
+                {t('signalHost.callVote')} <ForwardIcon />
               </button>
             </div>
           </>
@@ -90,21 +88,18 @@ export function SignalLostHostBoard({
           <>
             <div className="phase-head">
               <div>
-                <div className="card-eyebrow">Round {view.round} · Vote</div>
-                <h1 className="phase-title">Who gets ejected?</h1>
+                <div className="card-eyebrow">{t('signalHost.roundVote', { round: view.round })}</div>
+                <h1 className="phase-title">{t('signalHost.whoEjected')}</h1>
               </div>
               <Countdown deadline={deadline} offset={offset} />
             </div>
-            <p className="stage-lead">
-              Everyone who is alive and wasn’t cut off votes on their phone. The most-voted player is
-              ejected and their role is revealed. A tie ejects nobody.
-            </p>
+            <p className="stage-lead">{t('signalHost.voteLead')}</p>
             <div>
               <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
-                <span className="small muted strong">Ballots in</span>
-                <span className="strong">
-                  {view.vote.votedIds.length} / {view.vote.totalVoters}
-                </span>
+                <span className="small muted strong">{t('signalHost.ballotsIn')}</span>
+                <bdi className="strong">
+                  {n(view.vote.votedIds.length)} / {n(view.vote.totalVoters)}
+                </bdi>
               </div>
               <div className="progress-track">
                 <div
@@ -119,17 +114,14 @@ export function SignalLostHostBoard({
               {view.vote.eligibleIds.map((id) => {
                 const done = view.vote!.votedIds.includes(id);
                 return (
-                  <span key={id} className={`name-chip ${done ? 'done' : 'waiting'}`}>
+                  <span key={id} className={`name-chip ${done ? 'done' : 'waiting'}`} dir="auto">
                     {done ? '✓ ' : '… '}
-                    {nameOf(id)}
+                    <bdi>{nameOf(id)}</bdi>
                   </span>
                 );
               })}
             </div>
-            <p className="stage-note">
-              Voters can change their mind until every ballot is in. When the last vote lands, the
-              result appears here.
-            </p>
+            <p className="stage-note">{t('signalHost.voteNote')}</p>
           </>
         )}
 
@@ -137,47 +129,49 @@ export function SignalLostHostBoard({
           <>
             <div className="phase-head">
               <div>
-                <div className="card-eyebrow">Game over</div>
+                <div className="card-eyebrow">{t('signalHost.gameOver')}</div>
                 <h1 className="phase-title">
-                  {view.winner === 'crew' ? '🛰️ Crew wins!' : '📡 Compromised win!'}
+                  {view.winner === 'crew' ? t('team.crewWins') : t('team.compromisedWins')}
                 </h1>
               </div>
             </div>
-            <div className={`banner ${view.winner === 'crew' ? 'banner-ok' : 'banner-danger'}`}>
-              {view.detail}
+            <div
+              className={`banner ${view.winner === 'crew' ? 'banner-ok' : 'banner-danger'}`}
+              dir="auto"
+            >
+              <bdi>{view.detail}</bdi>
             </div>
             {view.lastVote ? (
-              <div className="stage-note">
-                <strong>Final vote:</strong>{' '}
+              <div className="stage-note" dir="auto">
+                <strong>{t('signalHost.finalVote')}</strong>{' '}
                 {view.lastVote.ejectedName ? (
                   <>
-                    {view.lastVote.ejectedName} was ejected — they were{' '}
+                    <bdi>
+                      {t('signalHost.finalVoteEjectedBefore', { name: view.lastVote.ejectedName })}
+                    </bdi>{' '}
                     <strong className={`role-text-${view.lastVote.role ?? 'crew'}`}>
-                      {view.lastVote.role ? roleName(view.lastVote.role) : 'Unknown'}
+                      {view.lastVote.role ? roleName(view.lastVote.role, t) : t('common.unknown')}
                     </strong>
-                    .
-                    {view.lastVote.tie ? ' (There was also a tie at the top.)' : ''}
+                    {t('signalHost.finalVoteSuffix')}
+                    {view.lastVote.tie ? t('signalHost.tieAtTop') : ''}
                   </>
                 ) : view.lastVote.tie ? (
-                  'the vote was tied, so nobody was ejected.'
+                  t('signalHost.tiedNoEject')
                 ) : (
-                  'no votes were cast.'
+                  t('signalHost.noVotesCast')
                 )}
               </div>
             ) : null}
-            <p className="stage-note">
-              Every role is now shown in the player list. Start a new room from the top of the screen
-              to play again.
-            </p>
+            <p className="stage-note">{t('signalHost.overNote')}</p>
           </>
         )}
       </section>
 
       <aside className="host-side">
         <div className="card side-card">
-          <div className="card-eyebrow">Signal status</div>
+          <div className="card-eyebrow">{t('signalHost.signalStatus')}</div>
           <h2 className="card-title">
-            {alive.length} of {view.players.length} still connected to the signal
+            {t('signalHost.stillConnected', { alive: alive.length, total: view.players.length })}
           </h2>
           <div className="roster-grid" style={{ marginTop: 14 }}>
             {view.players.map((p) => {
@@ -187,14 +181,18 @@ export function SignalLostHostBoard({
                   key={p.id}
                   className={`roster-chip${p.alive ? '' : ' dead'}${p.cutOff ? ' cut' : ''}`}
                 >
-                  <span className="rname">{p.name}</span>
+                  <span className="rname" dir="auto">
+                    <bdi>{p.name}</bdi>
+                  </span>
                   <span className="row" style={{ gap: 5, flexWrap: 'nowrap' }}>
                     {p.role ? (
-                      <span className={roleTagClass(p.role)}>{roleName(p.role)}</span>
+                      <span className={roleTagClass(p.role)}>{roleName(p.role, t)}</span>
                     ) : null}
-                    {voted ? <span className="tag tag-cut">Voted</span> : null}
-                    {p.cutOff ? <span className="tag tag-cut">Cut off</span> : null}
-                    {!p.alive ? <span className="tag">Ejected</span> : null}
+                    {voted ? <span className="tag tag-cut">{t('signalHost.votedTag')}</span> : null}
+                    {p.cutOff ? (
+                      <span className="tag tag-cut">{t('signalHost.cutOffTag')}</span>
+                    ) : null}
+                    {!p.alive ? <span className="tag">{t('signalHost.ejectedTag')}</span> : null}
                   </span>
                 </div>
               );
@@ -203,56 +201,69 @@ export function SignalLostHostBoard({
         </div>
 
         <div className="card side-card">
-          <div className="card-eyebrow">How Signal Lost works</div>
+          <div className="card-eyebrow">{t('signalHost.howItWorks')}</div>
           <div className="stack-sm" style={{ marginTop: 10 }}>
             <p className="small muted">
-              <strong style={{ color: 'var(--text)' }}>Night (60s):</strong> the Compromised secretly
-              pick a Crew-side player to cut off. A secret Medic protects one player. If they match,
-              the cut is blocked. Two Compromised must agree or the cut scatters.
+              <strong style={{ color: 'var(--text)' }}>{t('signalHost.howNightStrong')}</strong>{' '}
+              {t('signalHost.howNight')}
             </p>
             <p className="small muted">
-              <strong style={{ color: 'var(--text)' }}>Day (3 min):</strong> the table discusses. The
-              host can skip to the vote early.
+              <strong style={{ color: 'var(--text)' }}>{t('signalHost.howDayStrong')}</strong>{' '}
+              {t('signalHost.howDay')}
             </p>
             <p className="small muted">
-              <strong style={{ color: 'var(--text)' }}>Vote (30s):</strong> everyone alive except the
-              player cut off last night votes. Plurality ejects and reveals a role; a tie ejects
-              nobody.
+              <strong style={{ color: 'var(--text)' }}>{t('signalHost.howVoteStrong')}</strong>{' '}
+              {t('signalHost.howVote')}
             </p>
             <p className="small muted">
-              <strong style={{ color: 'var(--text)' }}>Win:</strong>{' '}
-              {view.players.length >= 7 ? 'Two' : 'One'} Compromised{' '}
-              {view.players.length >= 7 ? 'are' : 'is'} hiding among {view.players.length} players.
-              Crew wins when every Compromised is ejected; Compromised win when they equal or outnumber
-              everyone else.
+              <strong style={{ color: 'var(--text)' }}>{t('signalHost.howWinStrong')}</strong>{' '}
+              {view.players.length >= 7
+                ? t('signalHost.winRuleTwo', { count: view.players.length })
+                : t('signalHost.winRuleOne', { count: view.players.length })}
             </p>
           </div>
         </div>
 
         {view.lastVote && view.phase !== 'over' ? (
           <div className="card side-card">
-            <div className="card-eyebrow">Last vote</div>
-            <p style={{ marginTop: 8, fontSize: 17, fontWeight: 650, lineHeight: 1.4 }}>
+            <div className="card-eyebrow">{t('signalHost.lastVote')}</div>
+            <p
+              style={{ marginTop: 8, fontSize: 17, fontWeight: 650, lineHeight: 1.4 }}
+              dir="auto"
+            >
               {view.lastVote.ejectedName ? (
                 <>
-                  {view.lastVote.ejectedName} was ejected —{' '}
+                  <bdi>{t('signalHost.lastVoteEjectedBefore', { name: view.lastVote.ejectedName })}</bdi>{' '}
                   <span className={`role-text-${view.lastVote.role ?? 'crew'}`}>
-                    {view.lastVote.role ? roleName(view.lastVote.role) : 'Unknown'}
+                    {view.lastVote.role ? roleName(view.lastVote.role, t) : t('common.unknown')}
                   </span>
                   .
                 </>
               ) : view.lastVote.tie ? (
-                'Tie — nobody was ejected.'
+                t('signalHost.lastVoteTie')
               ) : (
-                'No votes were cast — nobody was ejected.'
+                t('signalHost.lastVoteNoVotes')
               )}
             </p>
             {view.lastVote.tally.length > 0 ? (
               <div className="stack-sm" style={{ marginTop: 10 }}>
-                {view.lastVote.tally.map((t) => (
-                  <div key={t.targetId} className="row" style={{ justifyContent: 'space-between' }}>
-                    <span className="small">{t.targetName}</span>
-                    <span className="small strong">{t.count} vote{t.count === 1 ? '' : 's'}</span>
+                {view.lastVote.tally.map((entry) => (
+                  <div
+                    key={entry.targetId}
+                    className="row"
+                    style={{ justifyContent: 'space-between' }}
+                  >
+                    <span className="small" dir="auto">
+                      <bdi>{entry.targetName}</bdi>
+                    </span>
+                    <span className="small strong">
+                      {t(
+                        entry.count === 1
+                          ? 'signalHost.voteCountOne'
+                          : 'signalHost.voteCountOther',
+                        { count: entry.count },
+                      )}
+                    </span>
                   </div>
                 ))}
               </div>
@@ -273,30 +284,22 @@ function NightStage({
   deadline: number | null;
   offset: number;
 }) {
+  const { t } = useLocale();
   return (
     <>
       <div className="phase-head">
         <div>
-          <div className="card-eyebrow">Round {round} · Night</div>
-          <h1 className="phase-title">Night falls</h1>
+          <div className="card-eyebrow">{t('signalHost.roundNight', { round })}</div>
+          <h1 className="phase-title">{t('signalHost.nightFalls')}</h1>
         </div>
         <Countdown deadline={deadline} offset={offset} />
       </div>
-      <p className="stage-lead">
-        The Compromised are choosing someone to cut off. The Medic may protect one player. Everyone
-        else — keep your eyes on your own phone.
-      </p>
+      <p className="stage-lead">{t('signalHost.nightLead')}</p>
       <div className="banner banner-info">
-        🌙 Eyes down. Phones only.
-        <small>
-          Night ends automatically when the timer hits zero — or early as soon as the Compromised
-          agree on a target and the Medic has made a choice.
-        </small>
+        {t('signalHost.eyesDown')}
+        <small>{t('signalHost.eyesDownSmall')}</small>
       </div>
-      <div className="stage-note">
-        Whispers are allowed, but nobody may show their phone. In the morning this screen will show
-        whether a cut was made, blocked, or scattered.
-      </div>
+      <div className="stage-note">{t('signalHost.nightNote')}</div>
     </>
   );
 }

@@ -79,7 +79,7 @@ export function startServer(options: StartOptions = {}): Promise<StartedServer> 
       try {
         parsed = JSON.parse(data.toString());
       } catch {
-        peer.send({ type: 'error', code: 'BAD_MESSAGE', message: 'Malformed message.' });
+        manager.onMalformedMessage(peer);
         return;
       }
       manager.handleMessage(peer, parsed);

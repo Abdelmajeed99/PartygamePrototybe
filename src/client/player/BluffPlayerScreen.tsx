@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import type { BluffPlayerView } from '../../games/bluff';
+import { useLocale } from '../../i18n';
 import { optionLetter } from '../ui';
 import type { PlayerScreenProps } from './props';
 
 const MAX_FAKE_LENGTH = 120;
 
 export function BluffPlayerScreen({ view, action, notify }: PlayerScreenProps<BluffPlayerView>) {
+  const { t, n, locale } = useLocale();
   const [text, setText] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const you = view.you;
@@ -32,11 +34,11 @@ export function BluffPlayerScreen({ view, action, notify }: PlayerScreenProps<Bl
     if (submitting) return;
     const trimmed = text.trim().replace(/\s+/g, ' ');
     if (!trimmed) {
-      notify('Type a fake answer first.');
+      notify(t('bluffPlayer.errorTypeFirst'));
       return;
     }
     if (trimmed.length > MAX_FAKE_LENGTH) {
-      notify(`Keep it under ${MAX_FAKE_LENGTH} characters.`);
+      notify(t('bluffPlayer.errorTooLong', { max: MAX_FAKE_LENGTH }));
       return;
     }
     setSubmitting(true);
@@ -45,9 +47,13 @@ export function BluffPlayerScreen({ view, action, notify }: PlayerScreenProps<Bl
 
   const header = (
     <div className="row" style={{ justifyContent: 'space-between', gap: 8 }}>
-      <span className="pill pill-muted">Round {view.round}</span>
-      <span className="pill pill-accent">Reader: {view.readerName}</span>
-      <span className="pill pill-ok">{you ? `${you.score} pts` : 'Spectating'}</span>
+      <span className="pill pill-muted">{t('bluffPlayer.roundPill', { round: view.round })}</span>
+      <span className="pill pill-accent" dir="auto">
+        <bdi>{t('bluffHost.readerPill', { name: view.readerName })}</bdi>
+      </span>
+      <span className="pill pill-ok">
+        {you ? t('bluffPlayer.pointsPill', { score: you.score }) : t('common.spectating')}
+      </span>
     </div>
   );
 
@@ -60,27 +66,28 @@ export function BluffPlayerScreen({ view, action, notify }: PlayerScreenProps<Bl
         {isReader ? (
           <>
             <div className="role-card crew">
-              <div className="role-kicker">You’re the Reader this round</div>
-              <div className="role-name">Read it aloud</div>
-              <p>
-                Read the question to the table, but don’t reveal the real answer. Everyone else is
-                typing a lie — and you get +500 if nobody finds the truth.
-              </p>
+              <div className="role-kicker">{t('bluffPlayer.readerKicker')}</div>
+              <div className="role-name">{t('bluffPlayer.readAloud')}</div>
+              <p>{t('bluffPlayer.readerBlurb', { points: 500 })}</p>
             </div>
             <div className="question-box">
               <div className="section-label" style={{ color: 'rgba(186,230,253,0.8)' }}>
-                Question
+                {t('bluffPlayer.questionLabel')}
               </div>
-              <div className="q-text">{view.question.question}</div>
+              <div className="q-text" dir="auto">
+                {view.question.question}
+              </div>
               <div className="answer-box" style={{ marginTop: 12 }}>
                 <div className="small strong" style={{ color: '#a7f3d0' }}>
-                  The real answer — keep it secret!
+                  {t('bluffPlayer.realAnswerSecret')}
                 </div>
-                <div className="a-text">{view.question.answer}</div>
+                <div className="a-text" dir="auto">
+                  {view.question.answer}
+                </div>
               </div>
             </div>
             <WaitingCard
-              title="Lies submitted"
+              title={t('bluffHost.liesSubmitted')}
               done={view.submittedIds.length}
               total={view.answererCount}
               names={answerers.map((p) => ({
@@ -88,30 +95,31 @@ export function BluffPlayerScreen({ view, action, notify }: PlayerScreenProps<Bl
                 done: view.submittedIds.includes(p.id),
               }))}
             />
-            <p className="small muted center-text">
-              Once every lie is in, all answers get shuffled with the truth and everyone votes.
-            </p>
+            <p className="small muted center-text">{t('bluffPlayer.onceLiesIn')}</p>
           </>
         ) : view.canAnswer ? (
           <>
             <div className="question-box">
               <div className="section-label" style={{ color: 'rgba(186,230,253,0.8)' }}>
-                The question
+                {t('bluffPlayer.theQuestion')}
               </div>
-              <div className="q-text">{view.question.question}</div>
+              <div className="q-text" dir="auto">
+                {view.question.question}
+              </div>
             </div>
             <div className="player-card">
-              <div className="section-label">Your fake answer</div>
+              <div className="section-label">{t('bluffPlayer.yourFakeAnswer')}</div>
               <textarea
                 className="input"
                 rows={2}
                 maxLength={MAX_FAKE_LENGTH}
                 value={text}
-                placeholder="Type a believable lie…"
+                placeholder={t('bluffPlayer.fakePlaceholder')}
                 autoComplete="off"
                 autoCorrect="off"
                 spellCheck={false}
                 enterKeyHint="send"
+                dir="auto"
                 style={{ resize: 'none', lineHeight: 1.35 }}
                 onChange={(e) => setText(e.target.value)}
                 onKeyDown={(e) => {
@@ -122,17 +130,19 @@ export function BluffPlayerScreen({ view, action, notify }: PlayerScreenProps<Bl
                 }}
               />
               <div className="row" style={{ justifyContent: 'space-between', marginTop: 6 }}>
-                <span className="tiny muted">Make it convincing — you can’t use the real answer.</span>
-                <span className="tiny muted">{text.length}/{MAX_FAKE_LENGTH}</span>
+                <span className="tiny muted">{t('bluffPlayer.fakeHint')}</span>
+                <bdi className="tiny muted">
+                  {n(text.length)}/{n(MAX_FAKE_LENGTH)}
+                </bdi>
               </div>
               <div style={{ marginTop: 12 }}>
                 <button type="button" className="btn-big" disabled={submitting} onClick={submitFake}>
-                  {submitting ? 'Sending…' : 'Submit my lie'}
+                  {submitting ? t('bluffPlayer.sending') : t('bluffPlayer.submitLie')}
                 </button>
               </div>
             </div>
             <WaitingCard
-              title="Lies submitted"
+              title={t('bluffHost.liesSubmitted')}
               done={view.submittedIds.length}
               total={view.answererCount}
               names={answerers.map((p) => ({
@@ -145,27 +155,31 @@ export function BluffPlayerScreen({ view, action, notify }: PlayerScreenProps<Bl
           <>
             <div className="question-box">
               <div className="section-label" style={{ color: 'rgba(186,230,253,0.8)' }}>
-                The question
+                {t('bluffPlayer.theQuestion')}
               </div>
-              <div className="q-text">{view.question.question}</div>
+              <div className="q-text" dir="auto">
+                {view.question.question}
+              </div>
             </div>
             {view.yourAnswer ? (
               <div className="answer-box">
                 <div className="small strong" style={{ color: '#a7f3d0' }}>
-                  Your lie is in ✓
+                  {t('bluffPlayer.lieIn')}
                 </div>
-                <div className="a-text">{view.yourAnswer}</div>
+                <div className="a-text" dir="auto">
+                  {view.yourAnswer}
+                </div>
               </div>
             ) : null}
             <WaitingCard
-              title="Waiting for the other lies"
+              title={t('bluffPlayer.waitingOtherLies')}
               done={view.submittedIds.length}
               total={view.answererCount}
               names={answerers.map((p) => ({
                 name: p.name,
                 done: view.submittedIds.includes(p.id),
               }))}
-              footnote="When everyone is in, the real answer joins the pile and you’ll vote for the one you think is true."
+              footnote={t('bluffPlayer.waitingOtherLiesNote')}
             />
           </>
         )}
@@ -183,30 +197,43 @@ export function BluffPlayerScreen({ view, action, notify }: PlayerScreenProps<Bl
           <>
             <div className="question-box">
               <div className="section-label" style={{ color: 'rgba(186,230,253,0.8)' }}>
-                The question
+                {t('bluffPlayer.theQuestion')}
               </div>
-              <div className="q-text">{view.question.question}</div>
+              <div className="q-text" dir="auto">
+                {view.question.question}
+              </div>
               {view.question.answer ? (
                 <div className="answer-box" style={{ marginTop: 12 }}>
                   <div className="small strong" style={{ color: '#a7f3d0' }}>
-                    The real answer
+                    {t('bluffPlayer.realAnswer')}
                   </div>
-                  <div className="a-text">{view.question.answer}</div>
+                  <div className="a-text" dir="auto">
+                    {view.question.answer}
+                  </div>
                 </div>
               ) : null}
             </div>
             <div className="banner banner-info">
-              You’re the Reader — sit tight, no voting for you.
-              <small>You get +500 if nobody at the table finds the truth.</small>
+              {t('bluffPlayer.readerSitTight')}
+              <small>{t('bluffPlayer.readerSitTightSmall', { points: 500 })}</small>
             </div>
             <div className="player-card">
-              <div className="section-label">Read along — don’t give it away!</div>
+              <div className="section-label">{t('bluffPlayer.readAlong')}</div>
               <div className="tap-list">
                 {view.options.map((option, index) => (
                   <div key={option.id} className="pick-row">
-                    <span className="tap-main">
-                      <span className="option-letter" style={{ width: 30, height: 30, fontSize: 14, display: 'inline-grid', marginRight: 10 }}>
-                        {optionLetter(index)}
+                    <span className="tap-main" dir="auto">
+                      <span
+                        className="option-letter"
+                        style={{
+                          width: 30,
+                          height: 30,
+                          fontSize: 14,
+                          display: 'inline-grid',
+                          marginInlineEnd: 10,
+                        }}
+                      >
+                        {optionLetter(index, locale)}
                       </span>
                       {option.text}
                     </span>
@@ -215,7 +242,7 @@ export function BluffPlayerScreen({ view, action, notify }: PlayerScreenProps<Bl
               </div>
             </div>
             <WaitingCard
-              title="Ballots in"
+              title={t('bluffHost.ballotsIn')}
               done={view.votedIds.length}
               total={view.voterCount}
               names={answerers.map((p) => ({
@@ -228,15 +255,16 @@ export function BluffPlayerScreen({ view, action, notify }: PlayerScreenProps<Bl
           <>
             <div className="question-box">
               <div className="section-label" style={{ color: 'rgba(186,230,253,0.8)' }}>
-                The question
+                {t('bluffPlayer.theQuestion')}
               </div>
-              <div className="q-text">{view.question.question}</div>
+              <div className="q-text" dir="auto">
+                {view.question.question}
+              </div>
             </div>
             <div className="player-card">
-              <h2>Which one is the real answer?</h2>
+              <h2>{t('bluffPlayer.whichReal')}</h2>
               <p className="small muted" style={{ marginTop: 6, marginBottom: 12 }}>
-                Tap the answer you think is true. You can’t vote for your own lie, and you can change
-                your vote until every ballot is in.
+                {t('bluffPlayer.voteBlurb')}
               </p>
               <div className="tap-list">
                 {view.options.map((option, index) => {
@@ -257,11 +285,17 @@ export function BluffPlayerScreen({ view, action, notify }: PlayerScreenProps<Bl
                       onClick={() => action('VOTE', { optionId: option.id })}
                     >
                       <span className="option-letter" style={{ width: 32, height: 32, fontSize: 15 }}>
-                        {optionLetter(index)}
+                        {optionLetter(index, locale)}
                       </span>
-                      <span className="tap-main">{option.text}</span>
+                      <span className="tap-main" dir="auto">
+                        {option.text}
+                      </span>
                       <span className="tap-side">
-                        {option.isOwnFake ? 'Your lie' : option.selected ? '✓ Voted' : ''}
+                        {option.isOwnFake
+                          ? t('bluffPlayer.yourLie')
+                          : option.selected
+                            ? t('bluffPlayer.voted')
+                            : ''}
                       </span>
                     </button>
                   );
@@ -269,12 +303,10 @@ export function BluffPlayerScreen({ view, action, notify }: PlayerScreenProps<Bl
               </div>
             </div>
             {view.yourVote ? (
-              <div className="banner banner-info">
-                Vote locked in. Tap a different answer to change it until everyone has voted.
-              </div>
+              <div className="banner banner-info">{t('bluffPlayer.voteLocked')}</div>
             ) : null}
             <WaitingCard
-              title="Ballots in"
+              title={t('bluffHost.ballotsIn')}
               done={view.votedIds.length}
               total={view.voterCount}
               names={answerers.map((p) => ({
@@ -299,16 +331,24 @@ export function BluffPlayerScreen({ view, action, notify }: PlayerScreenProps<Bl
     const parts: string[] = [];
     const yourFake = reveal.options.find((o) => o.authorId === you.id);
     if (yourFake && yourFake.voterNames.length > 0) {
-      parts.push(`${yourFake.voterNames.length} player${yourFake.voterNames.length === 1 ? '' : 's'} fell for your lie (+${yourFake.voterNames.length * 1000})`);
+      const count = yourFake.voterNames.length;
+      parts.push(
+        t(count === 1 ? 'bluffPlayer.fellForLie_one' : 'bluffPlayer.fellForLie_other', {
+          count,
+          points: count * 1000,
+        }),
+      );
     }
-    if (reveal.truthVoterIds.includes(you.id)) parts.push('you found the truth (+500)');
-    if (isReader && reveal.readerBonus) parts.push('nobody found the truth (+500)');
+    if (reveal.truthVoterIds.includes(you.id)) {
+      parts.push(t('bluffPlayer.foundTruthPart', { points: 500 }));
+    }
+    if (isReader && reveal.readerBonus) {
+      parts.push(t('bluffPlayer.readerBonusPart', { points: 500 }));
+    }
     if (parts.length === 0) {
-      yourRoundLine = isReader
-        ? 'Someone found the truth, so no Reader bonus this round.'
-        : 'No points for you this round — get ’em next time.';
+      yourRoundLine = isReader ? t('bluffPlayer.noReaderBonus') : t('bluffPlayer.noPoints');
     } else {
-      yourRoundLine = `${parts.join(' · ')}.`.replace(/^./, (c) => c.toUpperCase());
+      yourRoundLine = `${parts.join(t('common.partSeparator'))}.`;
     }
   }
 
@@ -318,16 +358,16 @@ export function BluffPlayerScreen({ view, action, notify }: PlayerScreenProps<Bl
 
       {over ? (
         <div className="banner banner-ok" style={{ fontSize: 22 }}>
-          🏆 {view.winnerName} wins!
+          <bdi>{t('bluffPlayer.winnerBanner', { name: view.winnerName ?? t('common.unknown') })}</bdi>
           <small>
-            {view.detail}
-            {youWon ? ' That’s you — congratulations! 🎉' : ''}
+            <bdi>{view.detail}</bdi>
+            {youWon ? <> {t('bluffPlayer.congrats')}</> : null}
           </small>
         </div>
       ) : (
         <div className="banner banner-info">
-          Round {view.round} results are in
-          <small>Next round starts on the host screen — stay on this page.</small>
+          {t('bluffPlayer.resultsIn', { round: view.round })}
+          <small>{t('bluffPlayer.resultsInSmall')}</small>
         </div>
       )}
 
@@ -335,11 +375,13 @@ export function BluffPlayerScreen({ view, action, notify }: PlayerScreenProps<Bl
         <>
           {yourRoundLine ? (
             <div className="player-card">
-              <div className="section-label">Your round</div>
-              <p style={{ fontSize: 16, lineHeight: 1.45, fontWeight: 600 }}>{yourRoundLine}</p>
+              <div className="section-label">{t('bluffPlayer.yourRound')}</div>
+              <p style={{ fontSize: 16, lineHeight: 1.45, fontWeight: 600 }} dir="auto">
+                {yourRoundLine}
+              </p>
               {!isReader && you ? (
                 <p className="small muted" style={{ marginTop: 6 }}>
-                  Your score is now {you.score}.
+                  {t('bluffPlayer.scoreNow', { score: you.score })}
                 </p>
               ) : null}
             </div>
@@ -347,27 +389,37 @@ export function BluffPlayerScreen({ view, action, notify }: PlayerScreenProps<Bl
 
           <div className="question-box">
             <div className="section-label" style={{ color: 'rgba(186,230,253,0.8)' }}>
-              The question
+              {t('bluffPlayer.theQuestion')}
             </div>
-            <div className="q-text">{reveal.question}</div>
+            <div className="q-text" dir="auto">
+              {reveal.question}
+            </div>
           </div>
 
           <div className="player-card">
-            <div className="section-label">What everyone answered</div>
+            <div className="section-label">{t('bluffPlayer.whatEveryone')}</div>
             <div className="tap-list">
               {reveal.options.map((option, index) => (
                 <div key={option.id} className={`reveal-option${option.isTruth ? ' truth' : ''}`}>
                   <span className="option-letter" style={{ width: 34, height: 34, fontSize: 15 }}>
-                    {optionLetter(index)}
+                    {optionLetter(index, locale)}
                   </span>
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div className="reveal-text">{option.text}</div>
-                    <div className="tiny muted" style={{ marginTop: 4 }}>
-                      {option.isTruth ? '✓ The real answer' : `Lie by ${option.authorName ?? 'Unknown'}`}
-                      {' · '}
+                    <div className="reveal-text" dir="auto">
+                      {option.text}
+                    </div>
+                    <div className="tiny muted" style={{ marginTop: 4 }} dir="auto">
+                      {option.isTruth
+                        ? t('bluffPlayer.realAnswerTag')
+                        : t('bluffHost.lieBy', {
+                            name: option.authorName ?? t('common.unknown'),
+                          })}
+                      {t('common.partSeparator')}
                       {option.voterNames.length > 0
-                        ? `voted by ${option.voterNames.join(', ')}`
-                        : 'nobody voted for it'}
+                        ? t('bluffPlayer.votedByLower', {
+                            names: option.voterNames.join(t('common.listSeparator')),
+                          })
+                        : t('bluffPlayer.nobodyVotedIt')}
                     </div>
                   </div>
                 </div>
@@ -376,52 +428,59 @@ export function BluffPlayerScreen({ view, action, notify }: PlayerScreenProps<Bl
           </div>
 
           <div className="player-card">
-            <div className="section-label">Points this round</div>
+            <div className="section-label">{t('bluffPlayer.pointsThisRound')}</div>
             <div className="stack-sm">
               {reveal.points
                 .filter((p) => p.points > 0)
                 .map((p) => (
                   <div key={p.playerId} className="row" style={{ justifyContent: 'space-between' }}>
                     <span style={{ fontWeight: 650 }}>
-                      {p.name}
-                      {you && p.playerId === you.id ? ' (you)' : ''}
+                      <bdi>{p.name}</bdi>
+                      {you && p.playerId === you.id ? t('common.youSuffix') : ''}
                     </span>
-                    <span style={{ color: 'var(--ok)', fontWeight: 800 }}>+{p.points}</span>
+                    <bdi dir="ltr" style={{ color: 'var(--ok)', fontWeight: 800 }}>
+                      +{n(p.points)}
+                    </bdi>
                   </div>
                 ))}
               {reveal.points.every((p) => p.points === 0) ? (
-                <span className="small muted">No points were scored this round.</span>
+                <span className="small muted">{t('bluffPlayer.noPointsRound')}</span>
               ) : null}
             </div>
-            <p className="tiny muted" style={{ marginTop: 10 }}>
+            <p className="tiny muted" style={{ marginTop: 10 }} dir="auto">
               {reveal.readerBonus
-                ? `Nobody found the truth — Reader ${view.readerName} earned +500.`
-                : `Truth found by ${reveal.truthVoterNames.join(', ')} (+500 each).`}
+                ? t('bluffPlayer.readerEarned', { name: view.readerName, points: 500 })
+                : t('bluffPlayer.truthFoundBy', {
+                    names: reveal.truthVoterNames.join(t('common.listSeparator')),
+                    points: 500,
+                  })}
             </p>
           </div>
         </>
       ) : null}
 
       <div className="player-card">
-        <div className="section-label">{over ? 'Final scores' : 'Scores so far'}</div>
+        <div className="section-label">
+          {over ? t('bluffPlayer.finalScores') : t('bluffPlayer.scoresSoFar')}
+        </div>
         <div className="scoreboard">
           {ranked.map((p, index) => (
             <div
               key={p.id}
               className={`score-row${you && p.id === you.id ? ' you' : ''}${over && p.id === view.winnerId ? ' leader' : ''}`}
             >
-              <span className="score-rank">{index + 1}</span>
+              <span className="score-rank">{n(index + 1)}</span>
               <span className="score-name">
-                {p.name}
-                {p.id === view.readerId ? ' · Reader' : ''}
+                <bdi>{p.name}</bdi>
+                {p.id === view.readerId ? t('bluffPlayer.readerSuffix') : ''}
               </span>
-              <span className="score-value">{p.score}</span>
+              <span className="score-value">{n(p.score)}</span>
             </div>
           ))}
         </div>
         {over ? (
           <p className="small muted" style={{ marginTop: 10 }}>
-            Game over — the host will start a new room to play again.
+            {t('bluffPlayer.overNote')}
           </p>
         ) : null}
       </div>
@@ -442,6 +501,7 @@ function WaitingCard({
   names: { name: string; done: boolean }[];
   footnote?: string;
 }) {
+  const { n } = useLocale();
   const pct = total > 0 ? (done / total) * 100 : 0;
   return (
     <div className="player-card">
@@ -449,18 +509,22 @@ function WaitingCard({
         <span className="section-label" style={{ marginBottom: 0 }}>
           {title}
         </span>
-        <span className="strong" style={{ fontSize: 15 }}>
-          {done} / {total}
-        </span>
+        <bdi className="strong" style={{ fontSize: 15 }}>
+          {n(done)} / {n(total)}
+        </bdi>
       </div>
       <div className="progress-track">
         <div className="progress-fill" style={{ width: `${pct}%` }} />
       </div>
       <div className="name-chips" style={{ marginTop: 10 }}>
-        {names.map((n, index) => (
-          <span key={`${index}-${n.name}`} className={`name-chip ${n.done ? 'done' : 'waiting'}`}>
-            {n.done ? '✓ ' : '… '}
-            {n.name}
+        {names.map((entry, index) => (
+          <span
+            key={`${index}-${entry.name}`}
+            className={`name-chip ${entry.done ? 'done' : 'waiting'}`}
+            dir="auto"
+          >
+            {entry.done ? '✓ ' : '… '}
+            <bdi>{entry.name}</bdi>
           </span>
         ))}
       </div>

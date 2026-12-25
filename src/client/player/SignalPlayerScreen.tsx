@@ -6,23 +6,20 @@ import type {
   SignalRole,
   SignalVoteResultView,
 } from '../../games/signal-lost';
+import { useLocale, type Translate } from '../../i18n';
 import { Countdown } from '../ui';
 import type { PlayerScreenProps } from './props';
 
-function roleTitle(role: SignalRole): string {
-  if (role === 'compromised') return 'Compromised';
-  if (role === 'medic') return 'Medic';
-  return 'Crew';
+function roleTitle(role: SignalRole, t: Translate): string {
+  if (role === 'compromised') return t('role.compromised');
+  if (role === 'medic') return t('role.medic');
+  return t('role.crew');
 }
 
-function roleBlurb(role: SignalRole): string {
-  if (role === 'compromised') {
-    return 'You’re a saboteur hiding among the Crew. Each night, agree with your fellow saboteurs on one Crew-side player to cut off. By day, blend in.';
-  }
-  if (role === 'medic') {
-    return 'You’re secretly on the Crew. Each night you may protect one player from being cut off — even yourself. If you’re ejected, nobody can block the cut.';
-  }
-  return 'You’re Crew. You have no night action — talk, listen, and vote out the Compromised before they outnumber you.';
+function roleBlurb(role: SignalRole, t: Translate): string {
+  if (role === 'compromised') return t('role.compromised.blurb');
+  if (role === 'medic') return t('role.medic.blurb');
+  return t('role.crew.blurb');
 }
 
 function PhaseHeader({
@@ -36,8 +33,8 @@ function PhaseHeader({
 }) {
   return (
     <div className="row" style={{ justifyContent: 'space-between' }}>
-      <span className="section-label" style={{ marginBottom: 0 }}>
-        {label}
+      <span className="section-label" style={{ marginBottom: 0 }} dir="auto">
+        <bdi>{label}</bdi>
       </span>
       <Countdown deadline={deadline} offset={offset} />
     </div>
@@ -61,19 +58,20 @@ function Roster({
   votedIds?: string[];
   emptyText?: string;
 }) {
+  const { t } = useLocale();
   if (players.length === 0) {
-    return <p className="small muted">{emptyText ?? 'Nobody available.'}</p>;
+    return <p className="small muted">{emptyText ?? t('signalPlayer.nobodyAvailable')}</p>;
   }
   return (
     <div className="tap-list">
       {players.map((p) => {
         const selected = selectedId === p.id;
         const labels: string[] = [];
-        if (p.id === youId) labels.push('You');
-        if (showRoles && p.role) labels.push(roleTitle(p.role));
-        if (p.cutOff) labels.push('Cut off');
-        if (!p.alive) labels.push('Ejected');
-        if (votedIds?.includes(p.id)) labels.push('Voted ✓');
+        if (p.id === youId) labels.push(t('common.you'));
+        if (showRoles && p.role) labels.push(roleTitle(p.role, t));
+        if (p.cutOff) labels.push(t('signalPlayer.cutOffTag'));
+        if (!p.alive) labels.push(t('signalPlayer.ejectedTag'));
+        if (votedIds?.includes(p.id)) labels.push(t('signalPlayer.votedTag'));
 
         if (onPick && p.alive) {
           return (
@@ -86,15 +84,25 @@ function Roster({
                 if (!selected) onPick(p.id);
               }}
             >
-              <span className="tap-main">{p.name}</span>
-              <span className="tap-side">{selected ? '✓ Picked' : labels.join(' · ')}</span>
+              <span className="tap-main" dir="auto">
+                <bdi>{p.name}</bdi>
+              </span>
+              <span className="tap-side" dir="auto">
+                {selected ? t('signalPlayer.picked') : labels.join(t('common.partSeparator'))}
+              </span>
             </button>
           );
         }
         return (
           <div key={p.id} className={`pick-row${p.alive ? '' : ' dead'}`}>
-            <span className="tap-main">{p.name}</span>
-            <span className="tap-side">{selected ? '✓ Your vote' : labels.join(' · ')}</span>
+            <span className="tap-main" dir="auto">
+              <bdi>{p.name}</bdi>
+            </span>
+            <span className="tap-side" dir="auto">
+              {selected
+                ? t('signalPlayer.yourVoteTag')
+                : labels.join(t('common.partSeparator'))}
+            </span>
           </div>
         );
       })}
@@ -103,19 +111,20 @@ function Roster({
 }
 
 function LastVoteLine({ lastVote }: { lastVote: SignalVoteResultView }) {
+  const { t } = useLocale();
   if (lastVote.ejectedName) {
     return (
       <>
-        <strong>{lastVote.ejectedName}</strong> was ejected — they were{' '}
+        <bdi>{t('signalPlayer.lastVoteEjectedBefore', { name: lastVote.ejectedName })}</bdi>{' '}
         <strong className={`role-text-${lastVote.role ?? 'crew'}`}>
-          {lastVote.role ? roleTitle(lastVote.role) : 'Unknown'}
+          {lastVote.role ? roleTitle(lastVote.role, t) : t('common.unknown')}
         </strong>
         .
       </>
     );
   }
-  if (lastVote.tie) return <>The vote was tied — nobody was ejected.</>;
-  return <>No votes were cast — nobody was ejected.</>;
+  if (lastVote.tie) return <>{t('signalPlayer.lastVoteTie')}</>;
+  return <>{t('signalPlayer.lastVoteNoVotes')}</>;
 }
 
 function DayReport({
@@ -127,58 +136,55 @@ function DayReport({
   youId: string;
   nameOf: (id: string | null) => string;
 }) {
+  const { t } = useLocale();
   if (day.scattered) {
     return (
       <div className="banner banner-warn">
-        The Compromised couldn’t agree — nobody was cut off last night.
-        <small>The night was scattered. Everyone is still in the game.</small>
+        {t('signalPlayer.dayScattered')}
+        <small>{t('signalPlayer.dayScatteredSmall')}</small>
       </div>
     );
   }
   if (day.blocked) {
     return (
-      <div className="banner banner-ok">
-        Someone tried to cut off <strong>{nameOf(day.attemptedCutId)}</strong> — but the Medic
-        blocked it!
-        <small>Nobody was cut off. Everyone can vote today.</small>
+      <div className="banner banner-ok" dir="auto">
+        {t('signalPlayer.dayBlocked', { name: nameOf(day.attemptedCutId) })}
+        <small>{t('signalPlayer.dayBlockedSmall')}</small>
       </div>
     );
   }
   if (day.cutOffId) {
     const isYou = day.cutOffId === youId;
     return (
-      <div className="banner banner-danger">
-        <strong>{nameOf(day.cutOffId)}</strong> was cut off last night.
-        <small>
-          {isYou
-            ? 'That’s you — you can’t vote today, but you’re still in the game and can still be voted for.'
-            : 'They can’t vote today, but they’re still in the game.'}
-        </small>
+      <div className="banner banner-danger" dir="auto">
+        {t('signalPlayer.dayCutOff', { name: nameOf(day.cutOffId) })}
+        <small>{isYou ? t('signalPlayer.dayCutOffYou') : t('signalPlayer.dayCutOffOther')}</small>
       </div>
     );
   }
   return (
     <div className="banner banner-neutral">
-      A quiet night — nobody was cut off.
-      <small>Everyone can vote today.</small>
+      {t('signalPlayer.dayQuiet')}
+      <small>{t('signalPlayer.dayQuietSmall')}</small>
     </div>
   );
 }
 
 export function SignalPlayerScreen({ view, deadline, offset, action }: PlayerScreenProps<SignalPlayerView>) {
+  const { t, n } = useLocale();
   const { you, night, vote } = view;
   const nameOf = (id: string | null): string =>
-    id ? (view.players.find((p) => p.id === id)?.name ?? 'Unknown') : 'Unknown';
+    id ? (view.players.find((p) => p.id === id)?.name ?? t('common.unknown')) : t('common.unknown');
   const alive = view.players.filter((p) => p.alive);
   const showRoles = view.rolesRevealed;
   const phaseLabel =
     view.phase === 'night'
-      ? `Night · Round ${view.round}`
+      ? t('signalPlayer.phaseNight', { round: view.round })
       : view.phase === 'day'
-        ? `Day · Round ${view.round}`
+        ? t('signalPlayer.phaseDay', { round: view.round })
         : view.phase === 'vote'
-          ? `Vote · Round ${view.round}`
-          : 'Game over';
+          ? t('signalPlayer.phaseVote', { round: view.round })
+          : t('signalPlayer.phaseOver');
 
   /* ----------------------------- OVER ----------------------------- */
   if (view.phase === 'over') {
@@ -188,27 +194,31 @@ export function SignalPlayerScreen({ view, deadline, offset, action }: PlayerScr
     return (
       <div className="stack">
         <div className={`banner ${won ? 'banner-ok' : 'banner-danger'}`} style={{ fontSize: 21 }}>
-          {crewWon ? '🛰️ Crew wins!' : '📡 Compromised win!'}
-          <small>{view.detail}</small>
+          {crewWon ? t('team.crewWins') : t('team.compromisedWins')}
+          <small>
+            <bdi>{view.detail}</bdi>
+          </small>
         </div>
         <div className="player-card">
-          <div className="section-label">Your result</div>
-          <p style={{ fontSize: 18, lineHeight: 1.4, fontWeight: 650 }}>
-            {won
-              ? `You were ${roleTitle(you.role)} — you’re on the winning side! 🎉`
-              : `You were ${roleTitle(you.role)} — the other side won this time.`}
+          <div className="section-label">{t('signalPlayer.yourResult')}</div>
+          <p style={{ fontSize: 18, lineHeight: 1.4, fontWeight: 650 }} dir="auto">
+            <bdi>
+              {won
+                ? t('signalPlayer.wonAs', { role: roleTitle(you.role, t) })
+                : t('signalPlayer.lostAs', { role: roleTitle(you.role, t) })}
+            </bdi>
           </p>
           {view.lastVote ? (
-            <p className="small muted" style={{ marginTop: 8 }}>
-              <strong>Final vote:</strong> <LastVoteLine lastVote={view.lastVote} />
+            <p className="small muted" style={{ marginTop: 8 }} dir="auto">
+              <strong>{t('signalPlayer.finalVote')}</strong> <LastVoteLine lastVote={view.lastVote} />
             </p>
           ) : null}
           <p className="small muted" style={{ marginTop: 8 }}>
-            Every role is revealed below. The host will start a new room to play again.
+            {t('signalPlayer.allRolesNote')}
           </p>
         </div>
         <div className="player-card">
-          <div className="section-label">All roles</div>
+          <div className="section-label">{t('signalPlayer.allRoles')}</div>
           <Roster players={view.players} youId={you.id} showRoles />
         </div>
       </div>
@@ -228,55 +238,63 @@ export function SignalPlayerScreen({ view, deadline, offset, action }: PlayerScr
           <div className="player-card">
             <PhaseHeader label={phaseLabel} deadline={deadline} offset={offset} />
             <p style={{ fontSize: 18, fontWeight: 650, marginTop: 8 }}>
-              You’re spectating this round.
+              {t('signalPlayer.spectatingRound')}
             </p>
             <p className="small muted" style={{ marginTop: 6 }}>
-              The Compromised are choosing a target and the Medic may protect someone. You can see
-              everyone’s role below.
+              {t('signalPlayer.spectatingNightBlurb')}
             </p>
           </div>
           {view.lastVote ? (
             <div className="banner banner-neutral">
-              <span className="tiny muted strong">LAST VOTE</span>
+              <span className="tiny muted strong">{t('signalPlayer.lastVoteUpper')}</span>
               <br />
               <LastVoteLine lastVote={view.lastVote} />
             </div>
           ) : null}
           <div className="player-card">
-            <div className="section-label">Players</div>
+            <div className="section-label">{t('signalPlayer.players')}</div>
             <Roster players={view.players} youId={you.id} showRoles={showRoles} />
           </div>
         </>
       );
     } else if (isCompromised) {
       const teammates = night.teammates ?? [];
-      const teammateIds = new Set(teammates.map((t) => t.id));
+      const teammateIds = new Set(teammates.map((mate) => mate.id));
       const targets = alive.filter((p) => p.id !== you.id && !teammateIds.has(p.id));
       const pickedName = nameOf(night.yourPick);
       nightBody = (
         <>
           <div className="player-card">
             <PhaseHeader label={phaseLabel} deadline={deadline} offset={offset} />
-            <h2 style={{ marginTop: 8 }}>Who do you cut off?</h2>
+            <h2 style={{ marginTop: 8 }}>{t('signalPlayer.whoCutOff')}</h2>
             <p className="small muted" style={{ marginTop: 6, fontSize: 14, lineHeight: 1.45 }}>
-              Pick a Crew-side player. With two saboteurs, you both have to pick the same target — if
-              you disagree, the cut scatters and nobody is cut off.
+              {t('signalPlayer.compromisedBlurb')}
             </p>
           </div>
 
           {teammates.length > 0 ? (
             <div className="player-card">
-              <div className="section-label">Your fellow saboteur{teammates.length > 1 ? 's' : ''}</div>
+              <div className="section-label">
+                {teammates.length > 1
+                  ? t('signalPlayer.fellowSaboteur_other')
+                  : t('signalPlayer.fellowSaboteur_one')}
+              </div>
               <div className="stack-sm">
-                {teammates.map((t) => (
+                {teammates.map((mate) => (
                   <div
-                    key={t.id}
+                    key={mate.id}
                     className="row"
                     style={{ justifyContent: 'space-between', flexWrap: 'nowrap' }}
                   >
-                    <span style={{ fontWeight: 700, fontSize: 17 }}>{t.name}</span>
-                    <span className="small muted" style={{ textAlign: 'right' }}>
-                      {!t.alive ? 'ejected' : t.pick ? `picks ${nameOf(t.pick)}` : 'thinking…'}
+                    <span style={{ fontWeight: 700, fontSize: 17 }} dir="auto">
+                      <bdi>{mate.name}</bdi>
+                    </span>
+                    <span className="small muted" style={{ textAlign: 'end' }} dir="auto">
+                      {!mate.alive
+                        ? t('signalPlayer.teammateEjected')
+                        : mate.pick
+                          ? t('signalPlayer.teammatePicks', { name: nameOf(mate.pick) })
+                          : t('signalPlayer.thinking')}
                     </span>
                   </div>
                 ))}
@@ -285,26 +303,29 @@ export function SignalPlayerScreen({ view, deadline, offset, action }: PlayerScr
           ) : null}
 
           {night.yourPick ? (
-            <div className="banner banner-info">
-              Your pick: <strong>{pickedName}</strong>
-              <small>Tap someone else to change it. If everyone agrees, the night ends early.</small>
+            <div className="banner banner-info" dir="auto">
+              {t('signalPlayer.yourPick')}{' '}
+              <strong>
+                <bdi>{pickedName}</bdi>
+              </strong>
+              <small>{t('signalPlayer.yourPickSmall')}</small>
             </div>
           ) : (
             <div className="banner banner-neutral">
-              Tap a player to choose tonight’s target.
-              <small>You can change your pick until the night resolves.</small>
+              {t('signalPlayer.pickTarget')}
+              <small>{t('signalPlayer.pickTargetSmall')}</small>
             </div>
           )}
 
           <div className="player-card">
-            <div className="section-label">Choose a target</div>
+            <div className="section-label">{t('signalPlayer.chooseTarget')}</div>
             <Roster
               players={targets}
               youId={you.id}
               showRoles={false}
               selectedId={night.yourPick}
               onPick={(id) => action('PICK_TARGET', { targetId: id })}
-              emptyText="No Crew-side targets are left alive."
+              emptyText={t('signalPlayer.noTargets')}
             />
           </div>
         </>
@@ -315,25 +336,24 @@ export function SignalPlayerScreen({ view, deadline, offset, action }: PlayerScr
         <>
           <div className="player-card">
             <PhaseHeader label={phaseLabel} deadline={deadline} offset={offset} />
-            <h2 style={{ marginTop: 8 }}>Who do you protect tonight?</h2>
+            <h2 style={{ marginTop: 8 }}>{t('signalPlayer.whoProtect')}</h2>
             <p className="small muted" style={{ marginTop: 6, fontSize: 14, lineHeight: 1.45 }}>
-              If the Compromised target the player you choose, the cut is blocked. You may protect
-              yourself. You can change your choice until the night resolves.
+              {t('signalPlayer.medicBlurb')}
             </p>
           </div>
           {night.yourPick ? (
-            <div className="banner banner-ok">
-              You’re protecting <strong>{pickedName}</strong>.
-              <small>Tap someone else to change it.</small>
+            <div className="banner banner-ok" dir="auto">
+              <bdi>{t('signalPlayer.protecting', { name: pickedName })}</bdi>
+              <small>{t('signalPlayer.protectingSmall')}</small>
             </div>
           ) : (
             <div className="banner banner-neutral">
-              Tap a player to protect them.
-              <small>If the saboteurs pick the same person, nobody is cut off.</small>
+              {t('signalPlayer.protectTap')}
+              <small>{t('signalPlayer.protectTapSmall')}</small>
             </div>
           )}
           <div className="player-card">
-            <div className="section-label">Protect someone</div>
+            <div className="section-label">{t('signalPlayer.protectSomeone')}</div>
             <Roster
               players={alive}
               youId={you.id}
@@ -349,21 +369,20 @@ export function SignalPlayerScreen({ view, deadline, offset, action }: PlayerScr
         <>
           <div className="player-card">
             <PhaseHeader label={phaseLabel} deadline={deadline} offset={offset} />
-            <h2 style={{ marginTop: 8 }}>Night falls 🌙</h2>
+            <h2 style={{ marginTop: 8 }}>{t('signalPlayer.nightFalls')}</h2>
             <p style={{ marginTop: 8, fontSize: 15, lineHeight: 1.5, color: 'var(--muted)' }}>
-              The Compromised are choosing someone to cut off. The Medic might block it. Keep your
-              eyes on your own phone — you’ll see what happened in the morning.
+              {t('signalPlayer.crewNightBlurb')}
             </p>
           </div>
           {view.lastVote ? (
             <div className="banner banner-neutral">
-              <span className="tiny muted strong">LAST VOTE</span>
+              <span className="tiny muted strong">{t('signalPlayer.lastVoteUpper')}</span>
               <br />
               <LastVoteLine lastVote={view.lastVote} />
             </div>
           ) : null}
           <div className="player-card">
-            <div className="section-label">Players</div>
+            <div className="section-label">{t('signalPlayer.players')}</div>
             <Roster players={view.players} youId={you.id} showRoles={false} />
           </div>
         </>
@@ -384,23 +403,23 @@ export function SignalPlayerScreen({ view, deadline, offset, action }: PlayerScr
         </div>
         {view.lastVote ? (
           <div className="banner banner-neutral">
-            <span className="tiny muted strong">LAST VOTE</span>
+            <span className="tiny muted strong">{t('signalPlayer.lastVoteUpper')}</span>
             <br />
             <LastVoteLine lastVote={view.lastVote} />
           </div>
         ) : null}
         <div className="player-card">
-          <div className="section-label">What now?</div>
+          <div className="section-label">{t('signalPlayer.whatNow')}</div>
           <p style={{ fontSize: 15, lineHeight: 1.5 }}>
             {view.spectator
-              ? 'You’re spectating. Watch the debate — everyone’s role is listed below.'
+              ? t('signalPlayer.spectatingDay')
               : you.cutOff
-                ? 'You were cut off last night, so you can’t vote today — but you can still talk, and you can still be voted for.'
-                : 'Talk it through out loud. The host can call the vote at any time, or the day ends when the timer runs out.'}
+                ? t('signalPlayer.cutOffDay')
+                : t('signalPlayer.dayBlurb')}
           </p>
         </div>
         <div className="player-card">
-          <div className="section-label">Players</div>
+          <div className="section-label">{t('signalPlayer.players')}</div>
           <Roster players={view.players} youId={you.id} showRoles={showRoles} />
         </div>
       </>
@@ -418,34 +437,32 @@ export function SignalPlayerScreen({ view, deadline, offset, action }: PlayerScr
           <PhaseHeader label={phaseLabel} deadline={deadline} offset={offset} />
           {vote.eligible ? (
             <>
-              <h2 style={{ marginTop: 8 }}>Who do you want to eject?</h2>
+              <h2 style={{ marginTop: 8 }}>{t('signalPlayer.whoEject')}</h2>
               <p className="small muted" style={{ marginTop: 6, fontSize: 14, lineHeight: 1.45 }}>
-                The most-voted player is ejected and their role is revealed. A tie ejects nobody.
-                You can change your vote until every ballot is in.
+                {t('signalPlayer.voteBlurb')}
               </p>
             </>
           ) : view.spectator ? (
             <>
-              <h2 style={{ marginTop: 8 }}>The vote is on</h2>
+              <h2 style={{ marginTop: 8 }}>{t('signalPlayer.voteIsOn')}</h2>
               <p className="small muted" style={{ marginTop: 6, fontSize: 14, lineHeight: 1.45 }}>
-                You’re spectating. The table is voting on who to eject.
+                {t('signalPlayer.spectatingVote')}
               </p>
             </>
           ) : (
             <>
-              <h2 style={{ marginTop: 8 }}>You can’t vote this round</h2>
+              <h2 style={{ marginTop: 8 }}>{t('signalPlayer.cantVote')}</h2>
               <p className="small muted" style={{ marginTop: 6, fontSize: 14, lineHeight: 1.45 }}>
-                You were cut off last night. You can still be voted for — and you can still see the
-                ballot count below.
+                {t('signalPlayer.cutOffVote')}
               </p>
             </>
           )}
           <div style={{ marginTop: 14 }}>
             <div className="row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
-              <span className="small muted strong">Ballots in</span>
-              <span className="small strong">
-                {vote.votedIds.length} / {vote.totalVoters}
-              </span>
+              <span className="small muted strong">{t('signalPlayer.ballotsIn')}</span>
+              <bdi className="small strong">
+                {n(vote.votedIds.length)} / {n(vote.totalVoters)}
+              </bdi>
             </div>
             <div className="progress-track">
               <div className="progress-fill" style={{ width: `${pct}%` }} />
@@ -454,27 +471,30 @@ export function SignalPlayerScreen({ view, deadline, offset, action }: PlayerScr
         </div>
 
         {vote.eligible && vote.yourVote ? (
-          <div className="banner banner-info">
-            Your vote: <strong>{nameOf(vote.yourVote)}</strong>
-            <small>Tap someone else to change it — the vote resolves once everyone has voted.</small>
+          <div className="banner banner-info" dir="auto">
+            {t('signalPlayer.yourVote')}{' '}
+            <strong>
+              <bdi>{nameOf(vote.yourVote)}</bdi>
+            </strong>
+            <small>{t('signalPlayer.yourVoteSmall')}</small>
           </div>
         ) : null}
 
         {vote.eligible ? (
           <div className="player-card">
-            <div className="section-label">Your vote</div>
+            <div className="section-label">{t('signalPlayer.yourVoteLabel')}</div>
             <Roster
               players={targets}
               youId={you.id}
               showRoles={false}
               selectedId={vote.yourVote}
               onPick={(id) => action('VOTE', { targetId: id })}
-              emptyText="Nobody is left to vote for."
+              emptyText={t('signalPlayer.noOneToVote')}
             />
           </div>
         ) : (
           <div className="player-card">
-            <div className="section-label">Players</div>
+            <div className="section-label">{t('signalPlayer.players')}</div>
             <Roster
               players={view.players}
               youId={you.id}
@@ -490,20 +510,18 @@ export function SignalPlayerScreen({ view, deadline, offset, action }: PlayerScr
   return (
     <div className="stack">
       <div className={`role-card ${roleClass}`}>
-        <div className="role-kicker">
-          {view.spectator ? 'Spectating — roles revealed' : 'Your secret role'}
-          {' · '}
-          {you.name}
+        <div className="role-kicker" dir="auto">
+          {view.spectator ? t('signalPlayer.spectatingRoles') : t('signalPlayer.secretRole')}
+          {t('common.partSeparator')}
+          <bdi>{you.name}</bdi>
         </div>
         <div className="role-name">
-          {view.spectator ? 'Ejected' : roleTitle(you.role)}
+          {view.spectator ? t('signalPlayer.ejected') : roleTitle(you.role, t)}
           {!view.spectator && isCompromised ? ' 🕯️' : null}
           {!view.spectator && you.role === 'medic' ? ' ✚' : null}
         </div>
         <p>
-          {view.spectator
-            ? 'You’ve been ejected from the signal. You can see everyone’s role in the player lists, but you can’t act or vote.'
-            : roleBlurb(you.role)}
+          {view.spectator ? t('signalPlayer.spectatorBlurb') : roleBlurb(you.role, t)}
         </p>
       </div>
       {nightBody}
