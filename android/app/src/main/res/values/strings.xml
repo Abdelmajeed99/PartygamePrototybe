@@ -1,0 +1,14 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Party Host</string>
+    <string name="title_activity_main">Party Host</string>
+    <string name="package_name">com.partyplatform.host</string>
+    <string name="custom_url_scheme">com.partyplatform.host</string>
+
+    <string name="notification_channel_name">Hosting status</string>
+    <string name="notification_channel_description">Shown while this phone is hosting a party game for players on the Wi-Fi or hotspot.</string>
+    <string name="notification_title">Party Host is running</string>
+    <string name="notification_text">Hosting at %1$s · tap to open the host screen</string>
+    <string name="notification_big_text">Keep this phone reachable on the same Wi-Fi or hotspot. Tap “Stop hosting” when the party is over.</string>
+    <string name="notification_stop">Stop hosting</string>
+</resources>

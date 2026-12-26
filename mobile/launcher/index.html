@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0a0e17" />
+    <meta name="color-scheme" content="dark" />
+    <title>Party Host</title>
+    <link rel="stylesheet" href="./launcher.css" />
+  </head>
+  <body>
+    <main class="launcher-shell">
+      <section class="launcher-card" aria-labelledby="launcher-title">
+        <div class="launcher-mark" aria-hidden="true">🎉</div>
+        <p class="launcher-eyebrow">Party Platform</p>
+        <h1 id="launcher-title">Host a party game</h1>
+        <p class="launcher-lead">
+          Signal Lost and Bluff run entirely on this phone. Friends join from their own phone browser
+          over Wi-Fi or your hotspot — they install nothing.
+        </p>
+
+        <button id="host-button" class="host-button" type="button">
+          <span class="host-button-icon" aria-hidden="true">▶</span>
+          <span id="host-button-label">Host a game</span>
+        </button>
+
+        <div id="status-row" class="status-row" role="status" aria-live="polite">
+          <span id="spinner" class="spinner" aria-hidden="true"></span>
+          <span id="status-text">Checking the embedded server…</span>
+        </div>
+
+        <div id="error-box" class="error-box" role="alert" hidden>
+          <p id="error-text"></p>
+          <div class="error-actions">
+            <button id="settings-button" class="ghost-button" type="button" hidden>Open settings</button>
+            <button id="retry-button" class="ghost-button" type="button">Try again</button>
+          </div>
+        </div>
+
+        <ul class="launcher-tips">
+          <li>Keep the host screen open while you play; it stays awake automatically.</li>
+          <li>If phones cannot connect, check that they are on the same Wi-Fi or on this phone's hotspot.</li>
+        </ul>
+      </section>
+      <footer class="launcher-footer">Runs offline — no laptop, no cloud server, no internet required.</footer>
+    </main>
+    <script src="./launcher.js"></script>
+  </body>
+</html>

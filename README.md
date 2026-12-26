@@ -47,8 +47,12 @@ Other scripts:
 | `npm run build` | Build the React client into `dist/client`. |
 | `npm test` | Run the unit, engine-harness and server integration tests. |
 | `npm run typecheck` | Type-check everything with `tsc --noEmit`. |
+| `npm run build:android` | Build the Android host APK (runs the mobile build, syncs Capacitor and `gradlew assembleDebug`). See [Android host app](#android-host-app-apk). |
+| `npm run sync:android` | Rebuild `dist/mobile` and copy it into the Android project without running Gradle. |
 
 Set a different port with `PORT=4000 npm run dev` (PowerShell: `$env:PORT=4000; npm run dev`). The advertised LAN URL uses that port.
+
+To host **without a computer**, the same host screen runs on an Android phone in a self-contained APK — see [Android host app (APK)](#android-host-app-apk).
 
 Rooms live **in memory only**. When the host page disconnects (tab closed/refreshed) the room ends immediately and players are told. Refreshing a **player** page is safe: their seat is restored automatically from a token saved in `localStorage`.
 
@@ -379,6 +383,64 @@ That's the whole loop: one folder, one registry line, two small view components.
 
 ---
 
+## Android host app (APK)
+
+The host screen can also run entirely on an Android phone. The app embeds the **unchanged** Node.js server (inside a nodejs-mobile runtime) and shows the same React host page in a WebView. Players still install nothing: they scan the QR code from their own phone browser over Wi-Fi or the host phone's hotspot. No laptop, cloud or internet connection is needed.
+
+How it works:
+
+- Opening **Party Host** shows a small bundled launcher page with a **Host a game** button.
+- Tapping it asks for runtime permissions (notifications, and Local network access on Android 17+), finds the phone's Wi-Fi or hotspot IPv4 address (never `127.0.0.1` or a cellular address), starts a foreground service with a "Party Host is running" notification and tells the embedded Node runtime to start `src/server` on port 3000.
+- The WebView then loads `http://127.0.0.1:3000`, which is the ordinary host page. Game engines, server/room logic and the React client are exactly the same code as `npm run dev`; only the launcher, native bridge and packaging are new (`mobile/`, `android/`).
+- While hosting, the screen stays awake and the foreground service holds a partial wake lock + Wi-Fi lock so the server keeps answering when the app is backgrounded or the screen is locked. Tapping **Stop hosting** in the notification (or swiping the app away from Recents) closes the server and returns to the launcher.
+
+### Build the APK
+
+Prerequisites (one-time):
+
+- Node.js 20+ (same as above) and `npm install`.
+- JDK 21 with `JAVA_HOME` pointing at it.
+- Android SDK with platform 37, build-tools 37, platform-tools, CMake 3.22.1 and an NDK (set `ANDROID_HOME`, or create `android/local.properties` containing `sdk.dir=C\:\\Users\\<you>\\AppData\\Local\\Android\\Sdk`). The `@capawesome/capacitor-nodejs` Gradle plugin downloads its Node.js 24.5.0 mobile runtime on the first build.
+- Internet access for the first build only (Gradle distribution/plugins, the nodejs-mobile archive).
+
+```bash
+npm run build:android
+```
+
+This runs `npm run build:mobile` (Vite client → esbuild launcher and Node server bundle → copies the built client into the Node project), `npx cap sync android` and `gradlew assembleDebug`. The APK is written to `android/app/build/outputs/apk/debug/app-debug.apk` (debug-signed; ~360 MB because it contains the nodejs-mobile runtime for arm64-v8a, armeabi-v7a and x86_64). After the assets are synced you can also build with Gradle directly: `cd android && ./gradlew assembleDebug` (Windows: `gradlew.bat assembleDebug`). Run `npm run sync:android` whenever `src/` or `mobile/` changes.
+
+### Sideload on the phone
+
+1. Copy `android/app/build/outputs/apk/debug/app-debug.apk` to the phone, or install over USB with `adb install -r android/app/build/outputs/apk/debug/app-debug.apk`.
+2. On the phone, open the APK and allow "Install unknown apps" for the file manager/browser when prompted. If Play Protect shows a warning for an unknown developer, choose **More details → Install anyway** (the APK is debug-signed because it is built locally).
+3. Open **Party Host** and tap **Host a game**. Allow **Notifications** and, on Android 17+, **Local network access** (in the "Nearby devices" permission group).
+4. The normal host screen opens. Players on the same Wi-Fi, or on this phone's hotspot, scan the QR code with their camera — no app on their phones.
+5. To finish, pull down the notification shade and tap **Stop hosting**, or swipe the app away from Recents. The embedded server closes and the app returns to the launcher.
+
+Notes:
+
+- Players need no internet, and the host phone can be on a hotspot with no internet. Mobile data is not required.
+- If the host phone switches Wi-Fi networks or toggles hotspot while hosting, tap **Stop hosting** and **Host a game** again so the QR code picks up the new address.
+- If both Wi-Fi and hotspot are available at once, the hotspot address is advertised (it is what players joining the phone's hotspot need). Disconnect from Wi-Fi if you want players on the router's Wi-Fi.
+- Some phones turn the hotspot off after a few minutes without traffic; keep the notification running and disable hotspot auto-off in the phone's settings if it offers that option. Long sessions: keep the host phone on a charger.
+
+### Android troubleshooting
+
+If phones can't reach the host or the game won't start on the phone:
+
+1. **Local network permission (Android 17+).** If the app says local network access is needed, tap **Open settings** and allow **Nearby devices** / local network access for Party Host, then tap **Try again**. This permission is mandatory for apps targeting Android 17; traffic to and from local addresses is blocked without it. Denying it twice suppresses the dialog, so use the settings button.
+2. **No Wi-Fi or hotspot address.** The app needs an active Wi-Fi connection or the phone's hotspot (not just mobile data). Join a Wi-Fi network or enable the hotspot and tap **Try again**. VPN-only connections and cellular interfaces are deliberately ignored.
+3. **Same network.** Players must be on the same Wi-Fi as the host phone, or on the phone's hotspot. Both the phone and the host count as clients of the hotspot, so phones must join the host's hotspot; the QR code shows the hotspot's address (`192.168.x.x`). Guest Wi-Fi and "AP isolation"/"client isolation" on routers block device-to-device traffic.
+4. **Check from a player phone.** Open `http://<address-shown-on-host>:3000/healthz` in the player phone's browser — it should say `ok`. If not, the player is on the wrong network or the router isolates clients.
+5. **Hotspot problems.** Disable "smart"/auto hotspot shutoff, connect a charger, and make sure the hotspot is still on when players try to join. A hotspot with no internet still works because nothing leaves the local network.
+6. **Battery optimisation / OEM app killers.** Hosting runs in a foreground service with an ongoing notification, which is enough on stock Android, but Xiaomi/MIUI, Huawei, Samsung, OPPO/vivo and others may still kill background apps aggressively. Set Party Host's battery usage to **Unrestricted** (or allow auto-start/background activity) in the phone's app settings. Removing the app from Recents or tapping **Stop hosting** intentionally stops the server.
+7. **No notification / no Stop button.** If notification permission was declined, hosting still runs but the notification (and its Stop action) is hidden. Grant Notifications in app settings, or swipe the app from Recents / force-stop it to end hosting.
+8. **Screen and lock.** The host screen is kept awake while hosting and the wake lock keeps the server answering if you lock the phone manually, but the QR code is only visible while the host screen is on. Locking the phone also cannot be undone from the notification's content tap while it is locked; unlock and return to the app.
+9. **"The game server could not start".** Port 3000 on the phone is taken by another app, or the embedded Node runtime failed to start. Close the app from Recents and reopen it. With USB debugging, `adb logcat | grep -iE "NodeJS|party-host|Capacitor"` shows the embedded server's logs.
+10. **Build failures.** "SDK location not found" means `ANDROID_HOME` is missing and `android/local.properties` has no `sdk.dir`. NDK/CMake missing: install them with Android Studio's SDK Manager or `sdkmanager "cmake;3.22.1" "ndk;29.0.14206865"`. The first build needs internet to download Gradle, plugins and the nodejs-mobile archive; later builds are offline.
+
+---
+
 ## LAN troubleshooting
 
 If phones can't open the join link or the QR code doesn't load:
@@ -423,7 +485,17 @@ src/
     main.tsx, index.html  Entry, Arabic font import, pre-paint lang/dir script
     styles.css            Logical-property layout, RTL rules, seat dots, reduced motion
 docs/screenshots/         Side-by-side English/Arabic RTL proof screenshots
+mobile/
+  launcher/               Capacitor launcher page ("Host a game") shown inside the Android app
+  server-entry.ts         Embedded-Node entry: bridges Capacitor messages to src/server unchanged
+scripts/
+  build-mobile.mjs        Vite build + esbuild bundles launcher/Node server into dist/mobile
+  build-android.mjs       build:mobile + cap sync android + gradlew assembleDebug
+android/                  Capacitor 9 Android project (Java): MainActivity, HostRuntimePlugin,
+                          HostService foreground service, LanAddressResolver, manifest/resources
+capacitor.config.ts       Capacitor config (appId com.partyplatform.host, Nodejs plugin, allowNavigation)
 dist/client/              Built client (generated by npm run build)
+dist/mobile/              Built Capacitor web assets + embedded Node project (generated)
 ```
 
 - **One server, two pages.** `GET /` serves the host page, `GET /play` the phone page, and `/ws` is the game WebSocket. The server binds `0.0.0.0` and serves the built React app from `dist/client`.
@@ -438,6 +510,7 @@ dist/client/              Built client (generated by npm run build)
 - **Room lifecycle.** Hosts create a room on connect (`host:create`); selecting a game validates it against the registry; Start is rejected outside the game's player range. When the host socket drops (or the host asks for a new room, which reuses the same socket), the old room is deleted, its timer cleared, and every player receives `room:closed` with a reason and message. There is no database and no persistence.
 - **Dead phone cleanup.** The server pings sockets every 30 s and terminates unresponsive ones, marking their seat offline on the host roster. Offline seats stay reserved so the player can reconnect; in the lobby the host can instead use the remove control next to a disconnected player so the seat no longer holds a place or colour.
 - **QR code.** Generated in the browser with `qrcode` from the join URL (`http://<lan-ip>:<port>/play?code=CODE`) the server advertises.
+- **Android host.** `android/` is a Capacitor 9 app whose `webDir` (`dist/mobile`) is only a tiny launcher page. The real server runs unchanged from `src/server` inside `@capawesome/capacitor-nodejs` (nodejs-mobile); `LanAddressResolver` picks the Wi-Fi/hotspot IPv4 (ignoring loopback and cellular), `HostService` keeps the process alive as a foreground service with wake/Wi-Fi locks, and `HostRuntimePlugin` handles Android 17's `ACCESS_LOCAL_NETWORK` permission. The WebView navigates to `http://127.0.0.1:3000` (allowed by `server.allowNavigation`), so the host UI is the exact same page as on a computer. The embedded Node entry reads a stop-token file in the app's files directory written by `HostController` and closes the server.
 - **Styling.** Hand-written CSS (no UI framework): dark theme, mobile-first phone layout with large tap targets and thumb-reachable buttons, responsive host layout, fixed per-seat colour dots, and `.pick-row .tap-main { flex: 1; text-align: start }` so mixed Latin/Arabic name rows always start at the inline-start edge. Motion respects `prefers-reduced-motion` (animations and transitions are neutralised).
 - **Privacy/scope.** No accounts, payments, analytics, ads, trackers or external backends. Everything runs locally on Node.
 
